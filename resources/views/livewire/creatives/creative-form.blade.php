@@ -67,63 +67,16 @@
                 @endif
             </form>
         @else
-            <dl class="space-y-5 text-sm">
-                <div>
-                    <dt class="mb-1 text-xs text-ink-dark">العنوان / الفكرة</dt>
-                    <dd class="font-semibold text-ink">{{ $title }}</dd>
-                </div>
-                <div>
-                    <dt class="mb-1 text-xs text-ink-dark">لينك الديزاين</dt>
-                    <dd>
-                        @if ($design_link)
-                            <a href="{{ $design_link }}" target="_blank" rel="noopener noreferrer" class="inline-flex h-9 items-center gap-1.5 rounded-lg bg-brand px-4 text-sm font-semibold text-white hover:bg-brand-hover">فتح الديزاين <x-lucide-external-link class="size-4" /></a>
-                        @else
-                            <span class="text-ink-soft">لسه مفيش</span>
-                        @endif
-                    </dd>
-                </div>
-                <div x-data="{ copied: false }">
-                    <dt class="mb-1 flex items-center justify-between text-xs text-ink-dark">
-                        <span>الكابشن</span>
-                        @if ($caption)
-                            <button type="button" class="link text-xs" x-on:click="navigator.clipboard.writeText($refs.caption.innerText); copied = true; setTimeout(() => copied = false, 2000)">
-                                <span x-show="!copied">نسخ الكابشن</span><span x-show="copied" x-cloak>اتنسخ ✓</span>
-                            </button>
-                        @endif
-                    </dt>
-                    <dd x-ref="caption" class="whitespace-pre-line rounded-xl bg-ink-light p-3 leading-relaxed">{{ $caption ?: '—' }}</dd>
-                </div>
-                <div>
-                    <dt class="mb-1 text-xs text-ink-dark">الـ TOV</dt>
-                    <dd class="whitespace-pre-line">{{ $tov ?: '—' }}</dd>
-                </div>
-                @if ($notes)
-                    <div>
-                        <dt class="mb-1 text-xs text-ink-dark">ملاحظات</dt>
-                        <dd class="whitespace-pre-line">{{ $notes }}</dd>
-                    </div>
-                @endif
-            </dl>
+            @include('livewire.creatives.partials.details', ['creative' => $c])
+            @if ($this->canReview())
+                <div class="mt-6">@include('livewire.creatives.partials.review-actions')</div>
+            @endif
             <div class="mt-6"><x-button variant="neutral" x-on:click="open = false">قفل</x-button></div>
         @endif
 
         {{-- History --}}
-        @if ($c && $c->events->isNotEmpty())
-            <details class="mt-8 border-t border-ink-light-active pt-5" @if($status === S::NeedsEdits || ! $editable) open @endif>
-                <summary class="cursor-pointer text-sm font-semibold text-ink">السجل ({{ $c->events->count() }})</summary>
-                <ol class="mt-4 space-y-3">
-                    @foreach ($c->events as $event)
-                        <li class="flex gap-3 text-xs" wire:key="ev-{{ $event->id }}">
-                            <span class="mt-1.5 size-2 shrink-0 rounded-full bg-brand"></span>
-                            <div class="min-w-0">
-                                <p class="text-ink"><b>{{ $event->user?->name ?? 'النظام' }}</b> {{ $event->label() }}</p>
-                                @if ($event->note)<p class="mt-0.5 whitespace-pre-line text-ink-dark">{{ $event->note }}</p>@endif
-                                <p class="mt-0.5 text-ink-soft" title="{{ $event->created_at->timezone(config('app.timezone'))->format('Y-m-d H:i') }}">{{ $event->created_at->timezone(config('app.timezone'))->translatedFormat('j F، g:i a') }}</p>
-                            </div>
-                        </li>
-                    @endforeach
-                </ol>
-            </details>
+        @if ($c)
+            @include('livewire.creatives.partials.history', ['events' => $c->events, 'open' => $status === S::NeedsEdits || ! $editable])
         @endif
     @endif
 </x-modal>

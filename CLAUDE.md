@@ -43,7 +43,7 @@ Figma tokens live in `resources/css/app.css` (`brand-*` green, `danger-*` red, `
 1. ✅ Foundation: login, forced password change, roles, employees, platforms, layout.
 2. ✅ Clients & plan: client CRUD/archive, members, platforms, slot generation, month-end reminder, social pages, notifications bell.
 3. ✅ Creatives (Admin): calendar + list, form, drafts/submit, extras, edit after rejection, workload reassignment.
-4. Approvals (Lead): approvals inbox, dashboard + tasks, notifications, history.
+4. ✅ Approvals (Lead): approvals inbox, dashboard + tasks, notifications page, activity log.
 5. Publishing (Moderator): today/late/published, copy caption, confirm publish, Lead undo.
 6. Polish & launch: mobile pass, empty/error states, demo data, deploy, team trial.
 
@@ -54,6 +54,9 @@ Figma tokens live in `resources/css/app.css` (`brand-*` green, `danger-*` red, `
 - `App\Services\ClientProgress` returns zero creative counts until phase 3 wires creatives in.
 - `App\Services\EmployeeWorkload` blocks deactivating the only Admin/Moderator of an active client; phase 3 adds unfinished creatives and a reassign action.
 - Notifications: `user_notifications` + `App\Services\Notifier` (dedupe key for one-off notices); header bell `Livewire\Layout\NotificationsBell` polls every 60s.
+- Approvals: `Livewire\Approvals\Index` (Lead inbox with review modal that auto-opens the next awaiting item; Admin sees their clients' needs-edits/awaiting/approved). Approve/reject UI lives in the `Livewire\Concerns\ReviewsCreatives` trait, also used by `CreativeForm` so the Lead can decide from the client page. Decisions pass `CreativeWorkflow::version()` (latest event id) and are refused if the Admin edited meanwhile. "Submitted" notifications link to `/approvals?creative=ID`.
+- Dashboard: `App\Services\LeadDashboard` computes totals, late/at-risk days (current month + the at-risk window, plan days and extras) and the task list. Nothing is stored.
+- `/activity` (Lead) is the full `creative_events` log; `/notifications` lists all of a user's notifications.
 - Month-end reminder is raised lazily by the `remind.lead` middleware when the Lead opens a page; the clients list also shows a banner.
 
 ## Commands

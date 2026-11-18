@@ -10,6 +10,7 @@ use App\Models\Slot;
 use App\Models\User;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -157,15 +158,26 @@ class CreativeWorkflow
         });
     }
 
-    // ---- Lead actions (screens arrive in phase 4) --------------------------
+    // ---- Lead actions --------------------------------------------------------
 
-    public function approve(Creative $creative, User $by): Creative
+    /**
+     * The creative's version: the id of its latest history row. Every change writes one,
+     * so a review screen can tell whether the Admin edited the creative while it was open.
+     */
+    public function version(Creative $creative): int
+    {
+        return (int) CreativeEvent::where('creative_id', $creative->id)->max('id');
+    }
+
+    /** @param  int|null  $seenVersion  version() when the Lead opened it; refuses if it changed since */
+    public function approve(Creative $creative, User $by, ?int $seenVersion = null): Creative
     {
         $this->authorize($by->isLead());
 
-        return DB::transaction(function () use ($creative, $by) {
+        return DB::transaction(function () use ($creative, $by, $seenVersion) {
             $creative = $this->fresh($creative);
             $this->expect($creative, S::AwaitingApproval);
+            $this->expectVersion($creative, $seenVersion);
 
             $creative->fill(['status' => S::Approved, 'approved_at' => now(), 'approved_by' => $by->id, 'rejection_reason' => null])->save();
             $this->log($creative, $by, 'approved', S::AwaitingApproval, S::Approved);
@@ -184,7 +196,7 @@ class CreativeWorkflow
         });
     }
 
-    public function reject(Creative $creative, User $by, string $reason): Creative
+    public function reject(Creative $creative, User $by, string $reason, ?int $seenVersion = null): Creative
     {
         $this->authorize($by->isLead());
         $reason = trim($reason);
@@ -192,15 +204,16 @@ class CreativeWorkflow
             throw ValidationException::withMessages(['reason' => 'اكتب سبب طلب التعديل.']);
         }
 
-        return DB::transaction(function () use ($creative, $by, $reason) {
+        return DB::transaction(function () use ($creative, $by, $reason, $seenVersion) {
             $creative = $this->fresh($creative);
             $this->expect($creative, S::AwaitingApproval);
+            $this->expectVersion($creative, $seenVersion);
 
             $creative->fill(['status' => S::NeedsEdits, 'rejection_reason' => $reason])->save();
             $this->log($creative, $by, 'rejected', S::AwaitingApproval, S::NeedsEdits, $reason);
 
             if ($creative->admin) {
-                $this->notifier->send($creative->admin, 'creative_rejected', '"'.$creative->title.'" ('.$creative->client->name.') محتاج تعديل: '.$reason, $this->url($creative));
+                $this->notifier->send($creative->admin, 'creative_rejected', '"'.$creative->title.'" ('.$creative->client->name.') محتاج تعديل: '.Str::limit($reason, 140), $this->url($creative));
             }
 
             return $creative;
@@ -237,7 +250,7 @@ class CreativeWorkflow
             $lead,
             'creative_submitted',
             $by->name.($again ? ' بعت تاني ' : ' بعت ').'"'.$creative->title.'" ('.$creative->client->name.') للموافقة',
-            $this->url($creative),
+            route('approvals.index', ['creative' => $creative->id]),
         );
     }
 
@@ -268,6 +281,13 @@ class CreativeWorkflow
     {
         if (! $creative->hasStatus(...$allowed)) {
             throw ValidationException::withMessages(['status' => 'الكرييتف حالته اتغيرت ('.$creative->status->label().'). حدّث الصفحة.']);
+        }
+    }
+
+    private function expectVersion(Creative $creative, ?int $seenVersion): void
+    {
+        if ($seenVersion !== null && $this->version($creative) !== $seenVersion) {
+            throw ValidationException::withMessages(['status' => 'الكرييتف اتعدّل وانت بتراجعه. راجع النسخة الجديدة الأول.']);
         }
     }
 
