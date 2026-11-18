@@ -1,0 +1,9 @@
+<div class="flex flex-wrap items-center justify-end gap-1">
+    <x-button variant="ghost" size="sm" icon="pencil" wire:click="edit({{ $employee->id }})">تعديل</x-button>
+    <x-button variant="ghost" size="sm" icon="key-round" wire:click="openReset({{ $employee->id }})">كلمة المرور</x-button>
+    @if ($employee->active)
+        <x-button variant="ghost" size="sm" icon="ban" class="!text-danger-dark hover:!bg-danger-light" wire:click="confirmDeactivate({{ $employee->id }})">إيقاف</x-button>
+    @else
+        <x-button variant="ghost" size="sm" icon="rotate-ccw" wire:click="activate({{ $employee->id }})">تفعيل</x-button>
+    @endif
+</div>

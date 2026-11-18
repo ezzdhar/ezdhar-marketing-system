@@ -1,0 +1,65 @@
+@import 'tailwindcss';
+@import '@fontsource/cairo/400.css';
+@import '@fontsource/cairo/500.css';
+@import '@fontsource/cairo/600.css';
+@import '@fontsource/cairo/700.css';
+
+@source '../../vendor/laravel/framework/src/Illuminate/Pagination/resources/views/*.blade.php';
+@source '../../storage/framework/views/*.php';
+@source '../**/*.blade.php';
+@source '../**/*.js';
+@source '../../app/**/*.php';
+
+/* Design tokens taken from the Figma file (Green / Red / Grey scales). */
+@theme {
+    --font-sans: 'Cairo', ui-sans-serif, system-ui, sans-serif;
+
+    --color-brand-light: #e9f6ee;
+    --color-brand-light-hover: #dff2e5;
+    --color-brand-light-active: #bce4ca;
+    --color-brand: #27a853;
+    --color-brand-hover: #23974b;
+    --color-brand-active: #1f8642;
+    --color-brand-dark: #1d7e3e;
+    --color-brand-dark-hover: #176532;
+    --color-brand-dark-active: #124c25;
+    --color-brand-darker: #0e3b1d;
+
+    --color-danger-light: #fff0ed;
+    --color-danger-light-hover: #ffe9e4;
+    --color-danger-light-active: #ffd1c7;
+    --color-danger: #ff694b;
+    --color-danger-hover: #e65f44;
+    --color-danger-active: #cc543c;
+    --color-danger-dark: #bf4f38;
+    --color-danger-dark-hover: #993f2d;
+    --color-danger-dark-active: #732f22;
+    --color-danger-darker: #59251a;
+
+    --color-ink-light: #f4f4f4;
+    --color-ink-light-hover: #efefef;
+    --color-ink-light-active: #dedede;
+    --color-ink-muted: #949494;
+    --color-ink-muted-hover: #858585;
+    --color-ink-soft: #767676;
+    --color-ink-dark: #6f6f6f;
+    --color-ink-dark-hover: #595959;
+    --color-ink-dark-active: #434343;
+    --color-ink: #343434;
+
+    --color-cream: #fbf9ee;
+}
+
+@layer base {
+    html { -webkit-tap-highlight-color: transparent; }
+    body { @apply bg-white text-ink antialiased; }
+    [x-cloak] { display: none !important; }
+    /* Latin-only values (emails, URLs, passwords) read left-to-right inside RTL forms. */
+    input[type='email'], input[type='url'], input[type='password'], .ltr { direction: ltr; text-align: right; }
+}
+
+@layer components {
+    .card { @apply rounded-2xl border border-ink-light-active/70 bg-white; }
+    .chip { @apply inline-flex items-center rounded-full bg-ink-light px-3 py-1 text-xs text-ink-dark-active; }
+    .link { @apply text-brand-dark underline underline-offset-4 hover:text-brand-dark-hover; }
+}

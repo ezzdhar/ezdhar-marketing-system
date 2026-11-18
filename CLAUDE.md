@@ -1,0 +1,53 @@
+# Ezdhar (ازدهار) — marketing creatives scheduling & approval system
+
+Internal tool for one agency. Replaces a Google Sheet. Arabic, RTL, Cairo font, light mode only in v1.
+
+## Stack and hosting
+- Laravel 12 + Livewire 3 + Tailwind 4 (Vite), MySQL in production, SQLite locally/tests.
+- Hosted on **Hostinger Premium** shared hosting (PHP 8.3, SSH available, **no Node.js**) at `ezdhar.upgradecp.com` (subdomain of the company's `upgradecp.com`).
+- Because the server has no Node, **`public/build` is committed**. Run `npm run build` before every commit that touches CSS/Blade classes.
+- No queues/cron workers assumed. Anything "scheduled" (next month's slots, end-of-month warning) is computed lazily when someone opens the relevant page.
+- `composer.json` pins `config.platform.php` to 8.3.0 to match the server.
+
+## Roles (enum `App\Enums\Role`)
+- **Lead** (exactly one, seeded; UI label "Team Leader"): manages employees, platforms, clients, plans; approves/rejects; can undo "published".
+- **Admin**: creates creatives for assigned clients, submits for approval, fixes rejected ones.
+- **Moderator**: sees assigned clients, publishes approved creatives, confirms each client's social pages exist.
+- No self-registration. Lead creates accounts with a temporary password; `must_change_password` forces a change on first login and after a reset. Anyone can change their own password from `/account`.
+- Permissions are enforced server-side: route middleware (`role:`), plus `boot()` checks inside Livewire components (Livewire actions bypass route middleware). `active` and `password.changed` are registered as Livewire persistent middleware.
+
+## Agreed business rules (do not change without the product owner)
+- Creative statuses: `draft` → `awaiting_approval` → `approved` → `published`; or `awaiting_approval` → `needs_edits` (reason **required**, server-side) → `awaiting_approval`.
+- On approval the creative goes **straight to the Moderator queue** (no manual "send to publish" step).
+- Editing an approved creative sends it back to `awaiting_approval` and notifies the Moderators that it left their queue.
+- Lead can undo "published"; logged in the creative's history. Published creatives cannot be edited/deleted otherwise. Only drafts can be deleted.
+- Every transition writes a `creative_events` row (who, when, note).
+- **Monthly plan**: each client has N creatives/month. Uses **calendar months**. Start date defaults to the 1st of next month; if a start date mid-month is chosen, all N are spread over the remaining days. Spread evenly, rounding to whole days; **max one plan post per day** (reject N > available days). One plan post per day, published on **all** of the client's platforms (no per-creative platform choice).
+- Plan changes never affect the current month; they apply from the next month. 5 days before month end the Lead gets a reminder to change next month's plans, otherwise the plan repeats.
+- **Extra creatives** (occasions/urgent ads) can be added on any day, even alongside a plan post; they don't count toward progress.
+- Progress: headline number = **published / planned**; the bar also shows approved, awaiting and empty. Client status: New (no creatives), Complete (all planned published), Late (a past slot not published), Active (otherwise).
+- "Late" and "at risk" (slot approaching and empty/unapproved) are computed, never stored.
+- Design link is the creative itself → required before submit. TOV has a default per client, editable per creative.
+- Platforms are managed by the Lead (10 seeded), switched off rather than deleted. Clients pick a subset.
+- Social pages: per client × platform, the Moderator records the page link and marks it ready; when all are ready the Lead is notified (notification, not an approval).
+- Deactivating an employee with open work is blocked until the work is reassigned (`App\Services\EmployeeWorkload`).
+- Calendar week starts on Saturday. Timezone Africa/Cairo.
+
+## Notifications (in-app only, polled)
+submitted → Lead · approved → client's Moderators + creating Admin · rejected (with reason) → creating Admin · published → creating Admin + Lead · edited after approval → Moderators · client pages all ready → Lead · 5 days before month end → Lead.
+
+## Design
+Figma tokens live in `resources/css/app.css` (`brand-*` green, `danger-*` red, `ink-*` grey, `cream`). Shared Blade components in `resources/views/components` (button, input with on-border label, select, badge, modal, empty-state, avatar, page-header). Icons: `blade-lucide-icons` (`<x-lucide-name />`). Inside a component tag, never put `@if` directives — wrap in an element instead (Blade won't compile it).
+
+## Phases
+1. ✅ Foundation: login, forced password change, roles, employees, platforms, layout.
+2. Clients & plan: client CRUD/archive, members, platforms, slot generation, month-end reminder, social pages.
+3. Creatives (Admin): calendar + list, form, drafts/submit, extras, edit after rejection, workload reassignment.
+4. Approvals (Lead): approvals inbox, dashboard + tasks, notifications, history.
+5. Publishing (Moderator): today/late/published, copy caption, confirm publish, Lead undo.
+6. Polish & launch: mobile pass, empty/error states, demo data, deploy, team trial.
+
+## Commands
+- `php artisan test` — feature tests (SQLite in-memory).
+- `php artisan migrate --seed` — seeds the Lead (`kholoudmahmoud121@gmail.com`, temp password `12345678`, must change) and 10 platforms. Idempotent.
+- `npm run build` — rebuild assets (commit `public/build`).
