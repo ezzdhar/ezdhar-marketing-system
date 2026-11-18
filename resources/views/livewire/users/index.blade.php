@@ -1,0 +1,146 @@
+<div>
+    <x-page-header title="الموظفين" subtitle="أضف الأدمنز والمودريتورز وتحكم في حساباتهم.">
+        <x-slot:actions>
+            <x-button icon="plus" wire:click="create">موظف جديد</x-button>
+        </x-slot:actions>
+    </x-page-header>
+
+    <div class="mb-6 flex flex-wrap gap-2" role="tablist">
+        @foreach (['' => 'الكل', 'admin' => 'الأدمنز', 'moderator' => 'المودريتورز'] as $value => $label)
+            <button type="button" wire:click="$set('roleFilter', '{{ $value }}')" role="tab" aria-selected="{{ $roleFilter === $value ? 'true' : 'false' }}"
+                @class(['rounded-lg px-3.5 py-1.5 text-xs transition', 'bg-brand text-white' => $roleFilter === $value, 'bg-ink-light text-ink-dark-active hover:bg-ink-light-active' => $roleFilter !== $value])>
+                {{ $label }} <span class="opacity-70">({{ $this->counts[$value] }})</span>
+            </button>
+        @endforeach
+    </div>
+
+    @if ($this->employees->isEmpty())
+        <x-empty-state icon="user-plus" title="لسه مفيش موظفين" description="ابدأ بإضافة أول أدمن أو مودريتور، وابعتله الإيميل وكلمة المرور المؤقتة.">
+            <x-button icon="plus" wire:click="create">موظف جديد</x-button>
+        </x-empty-state>
+    @else
+        <div class="card overflow-hidden">
+            {{-- Desktop table --}}
+            <table class="hidden w-full text-sm md:table">
+                <thead class="bg-ink-light/60 text-right text-xs text-ink-dark">
+                    <tr>
+                        <th class="px-6 py-3 font-medium">الموظف</th>
+                        <th class="px-4 py-3 font-medium">الدور</th>
+                        <th class="px-4 py-3 font-medium">الحالة</th>
+                        <th class="px-4 py-3 font-medium">آخر دخول</th>
+                        <th class="px-6 py-3"><span class="sr-only">إجراءات</span></th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-ink-light">
+                    @foreach ($this->employees as $employee)
+                        <tr wire:key="u-{{ $employee->id }}" @class(['opacity-60' => ! $employee->active])>
+                            <td class="px-6 py-4">
+                                <div class="flex items-center gap-3">
+                                    <x-avatar :user="$employee" />
+                                    <div class="min-w-0">
+                                        <p class="font-semibold text-ink">{{ $employee->name }}</p>
+                                        <p class="ltr truncate text-xs text-ink-soft">{{ $employee->email }}</p>
+                                    </div>
+                                </div>
+                            </td>
+                            <td class="px-4 py-4"><x-badge :tone="$employee->isAdmin() ? 'info' : 'neutral'">{{ $employee->role->label() }}</x-badge></td>
+                            <td class="px-4 py-4">@include('livewire.users.partials.status', ['employee' => $employee])</td>
+                            <td class="px-4 py-4 text-xs text-ink-dark">{{ $employee->last_login_at?->diffForHumans() ?? 'لم يدخل بعد' }}</td>
+                            <td class="px-6 py-4">@include('livewire.users.partials.actions', ['employee' => $employee])</td>
+                        </tr>
+                    @endforeach
+                </tbody>
+            </table>
+
+            {{-- Mobile cards --}}
+            <ul class="divide-y divide-ink-light md:hidden">
+                @foreach ($this->employees as $employee)
+                    <li wire:key="um-{{ $employee->id }}" @class(['space-y-3 p-4', 'opacity-60' => ! $employee->active])>
+                        <div class="flex items-center gap-3">
+                            <x-avatar :user="$employee" />
+                            <div class="min-w-0 flex-1">
+                                <p class="font-semibold text-ink">{{ $employee->name }}</p>
+                                <p class="ltr truncate text-xs text-ink-soft">{{ $employee->email }}</p>
+                            </div>
+                        </div>
+                        <div class="flex flex-wrap items-center gap-2">
+                            <x-badge :tone="$employee->isAdmin() ? 'info' : 'neutral'">{{ $employee->role->label() }}</x-badge>
+                            @include('livewire.users.partials.status', ['employee' => $employee])
+                        </div>
+                        @include('livewire.users.partials.actions', ['employee' => $employee])
+                    </li>
+                @endforeach
+            </ul>
+        </div>
+    @endif
+
+    {{-- Create / edit --}}
+    <x-modal wire:model="showForm" :title="$editingId ? 'تعديل موظف' : 'موظف جديد'">
+        <form wire:submit="save" class="space-y-7" novalidate>
+            <div class="grid gap-7 sm:grid-cols-2">
+                <x-input label="الاسم" wire:model="name" />
+                <x-input label="البريد الإلكتروني" type="email" wire:model="email" />
+            </div>
+            <x-select label="الدور" wire:model="role">
+                @foreach (\App\Enums\Role::assignable() as $r)
+                    <option value="{{ $r->value }}">{{ $r->label() }} — {{ $r->arabicLabel() }}</option>
+                @endforeach
+            </x-select>
+            @unless ($editingId)
+                <div>
+                    <div class="flex items-start gap-3">
+                        <x-input class="flex-1" label="كلمة المرور المؤقتة" wire:model="password" autocomplete="off" hint="الموظف هيغيّرها أول ما يدخل." />
+                        <button type="button" wire:click="regeneratePassword('password')" class="mt-2 rounded-lg p-2.5 text-brand-dark hover:bg-brand-light" title="توليد كلمة مرور جديدة" aria-label="توليد كلمة مرور جديدة">
+                            <x-lucide-refresh-cw class="size-5" />
+                        </button>
+                    </div>
+                </div>
+            @endunless
+            <div class="flex gap-3">
+                <x-button type="submit" class="min-w-40" loading="save">{{ $editingId ? 'حفظ' : 'إضافة الموظف' }}</x-button>
+                <x-button variant="neutral" x-on:click="open = false">إلغاء</x-button>
+            </div>
+        </form>
+    </x-modal>
+
+    {{-- Reset password --}}
+    <x-modal wire:model="showReset" title="إعادة تعيين كلمة المرور" maxWidth="max-w-lg">
+        <form wire:submit="resetPassword" class="space-y-6" novalidate>
+            <p class="text-sm leading-relaxed text-ink-dark">هيتم تسجيل خروج الموظف من كل الأجهزة، وهيطلب منه يختار كلمة مرور جديدة أول ما يدخل بالمؤقتة دي.</p>
+            <div class="flex items-start gap-3">
+                <x-input class="flex-1" label="كلمة المرور المؤقتة" wire:model="newPassword" autocomplete="off" />
+                <button type="button" wire:click="regeneratePassword('newPassword')" class="mt-2 rounded-lg p-2.5 text-brand-dark hover:bg-brand-light" aria-label="توليد كلمة مرور جديدة">
+                    <x-lucide-refresh-cw class="size-5" />
+                </button>
+            </div>
+            <div class="flex gap-3">
+                <x-button type="submit" loading="resetPassword">تعيين</x-button>
+                <x-button variant="neutral" x-on:click="open = false">إلغاء</x-button>
+            </div>
+        </form>
+    </x-modal>
+
+    {{-- Deactivate --}}
+    <x-modal wire:model="showDeactivate" title="إيقاف الحساب" maxWidth="max-w-lg">
+        @if ($openWork)
+            <div class="space-y-4">
+                <div class="rounded-xl bg-danger-light p-4 text-sm text-danger-dark">
+                    <p class="mb-2 font-semibold">مينفعش توقف الحساب ده دلوقتي. لسه عنده شغل مفتوح:</p>
+                    <ul class="list-inside list-disc space-y-1">
+                        @foreach ($openWork as $line)<li>{{ $line }}</li>@endforeach
+                    </ul>
+                </div>
+                <p class="text-sm text-ink-dark">انقل الشغل ده لموظف تاني الأول، وبعدين ارجع أوقف الحساب.</p>
+                <x-button variant="neutral" x-on:click="open = false">تمام</x-button>
+            </div>
+        @else
+            <div class="space-y-6">
+                <p class="text-sm leading-relaxed text-ink-dark">الموظف مش هيقدر يدخل السيستم، وهيتسجل خروجه من كل الأجهزة. تقدر ترجّع الحساب في أي وقت، وكل شغله القديم محفوظ.</p>
+                <div class="flex gap-3">
+                    <x-button variant="danger" wire:click="deactivate" loading="deactivate">إيقاف الحساب</x-button>
+                    <x-button variant="neutral" x-on:click="open = false">إلغاء</x-button>
+                </div>
+            </div>
+        @endif
+    </x-modal>
+</div>
