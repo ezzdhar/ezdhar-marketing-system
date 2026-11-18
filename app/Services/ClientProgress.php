@@ -2,20 +2,22 @@
 
 namespace App\Services;
 
+use App\Enums\CreativeStatus;
 use App\Models\Client;
+use App\Models\Creative;
 use App\Models\Slot;
 use Carbon\CarbonImmutable;
 
 /**
  * Month progress and status for a client. Computed, never stored.
  *
- * Headline = published / planned. Status:
- *  new      – no creatives yet
- *  complete – every planned day published
+ * Headline = published / planned (extras don't count). The bar also shows approved,
+ * awaiting approval, and empty (no creative yet, a draft, or sent back for edits).
+ * Status:
+ *  new      – the client has no creatives at all yet
+ *  complete – every planned day this month is published
  *  late     – a past planned day is not published
  *  active   – anything else
- *
- * Phase 2 has no creatives yet, so the creative counts are zero; phase 3 fills them in.
  */
 class ClientProgress
 {
@@ -28,21 +30,25 @@ class ClientProgress
 
     public function __construct(private PlanScheduler $scheduler) {}
 
-    /** @return array{planned:int, published:int, approved:int, awaiting:int, empty:int, percent:int, status:string, late:int} */
+    /** @return array{planned:int, published:int, approved:int, awaiting:int, empty:int, percent:int, status:string, late:int, extras:int} */
     public function forMonth(Client $client, ?CarbonImmutable $month = null): array
     {
         $month = ($month ?? PlanScheduler::currentMonth())->startOfMonth();
         $this->scheduler->ensureMonth($client, $month);
 
-        $slots = Slot::where('client_id', $client->id)->where('month', $month->toDateString())->get();
+        $slots = Slot::where('client_id', $client->id)->where('month', $month->toDateString())
+            ->with('creative:id,slot_id,status')->get();
         $today = PlanScheduler::today();
 
+        $statusOf = fn (Slot $s) => $s->creative?->status;
+        $count = fn (CreativeStatus $st) => $slots->filter(fn (Slot $s) => $statusOf($s) === $st)->count();
+
         $planned = $slots->count();
-        $published = 0;
-        $approved = 0;
-        $awaiting = 0;
-        $hasCreatives = false;
-        $late = $slots->filter(fn (Slot $s) => $s->date->lt($today))->count(); // none are published yet
+        $published = $count(CreativeStatus::Published);
+        $approved = $count(CreativeStatus::Approved);
+        $awaiting = $count(CreativeStatus::AwaitingApproval);
+        $late = $slots->filter(fn (Slot $s) => $s->date->lt($today) && $statusOf($s) !== CreativeStatus::Published)->count();
+        $hasCreatives = Creative::where('client_id', $client->id)->exists();
 
         $status = match (true) {
             ! $hasCreatives => 'new',
@@ -60,6 +66,7 @@ class ClientProgress
             'percent' => $planned ? (int) round($published * 100 / $planned) : 0,
             'status' => $status,
             'late' => $late,
+            'extras' => Creative::where('client_id', $client->id)->whereNull('slot_id')->forMonth($month)->count(),
         ];
     }
 }

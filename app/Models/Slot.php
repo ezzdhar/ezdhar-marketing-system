@@ -6,6 +6,7 @@ use Illuminate\Database\Eloquent\Builder;
 use App\Casts\PlainDate;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 class Slot extends Model
 {
@@ -26,12 +27,14 @@ class Slot extends Model
         return $this->belongsTo(ClientPlan::class, 'client_plan_id');
     }
 
-    /**
-     * Slots that nothing has been attached to yet, so they may be regenerated after a plan change.
-     * Phase 3 narrows this to slots without creatives.
-     */
+    public function creative(): HasOne
+    {
+        return $this->hasOne(Creative::class);
+    }
+
+    /** Slots without a creative, so they may be regenerated after a plan change. */
     public function scopeUnused(Builder $query): Builder
     {
-        return $query;
+        return $query->whereDoesntHave('creative');
     }
 }
