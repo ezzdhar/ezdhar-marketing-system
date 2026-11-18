@@ -9,8 +9,8 @@ use App\Livewire\Auth\ChangePassword;
 use App\Livewire\Auth\Login;
 use App\Livewire\Clients\Index as ClientsIndex;
 use App\Livewire\Clients\Show as ClientsShow;
-use App\Livewire\ComingSoon;
 use App\Livewire\Platforms\Index as PlatformsIndex;
+use App\Livewire\Publishing\Index as PublishingIndex;
 use App\Livewire\Users\Index as UsersIndex;
 use App\Support\Navigation;
 use Illuminate\Http\Request;
@@ -41,8 +41,7 @@ Route::middleware(['auth', 'active', 'remind.lead'])->group(function () {
         Route::get('/clients/{client}', ClientsShow::class)->name('clients.show');
         Route::get('/approvals', ApprovalsIndex::class)->middleware('role:lead,admin')->name('approvals.index');
 
-        // Phase 5 (placeholder for now)
-        Route::get('/publishing', ComingSoon::class)->middleware('role:moderator')->name('publishing.index');
+        Route::get('/publishing', PublishingIndex::class)->middleware('role:moderator')->name('publishing.index');
 
         // Lead
         Route::middleware('role:lead')->group(function () {

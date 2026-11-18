@@ -3,6 +3,7 @@
 namespace App\Livewire\Creatives;
 
 use App\Enums\CreativeStatus;
+use App\Livewire\Concerns\PublishesCreatives;
 use App\Livewire\Concerns\ReviewsCreatives;
 use App\Models\Client;
 use App\Models\Creative;
@@ -17,10 +18,12 @@ use Livewire\Component;
 /**
  * Modal to add, edit, submit or delete a creative of one client. Opens read-only for
  * anyone who can see the client but may not edit (Lead, Moderators, published creatives).
- * The Lead can approve or request edits from here too.
+ * The Lead can approve or request edits from here too; a Moderator can confirm publishing
+ * and the Lead can undo it.
  */
 class CreativeForm extends Component
 {
+    use PublishesCreatives;
     use ReviewsCreatives;
 
     #[Locked]
@@ -63,7 +66,7 @@ class CreativeForm extends Component
     public function creative(): ?Creative
     {
         return $this->creativeId
-            ? Creative::with(['events.user', 'admin', 'slot'])->where('client_id', $this->clientId)->findOrFail($this->creativeId)
+            ? Creative::with(['events.user', 'admin', 'publisher', 'slot', 'client.platforms'])->where('client_id', $this->clientId)->findOrFail($this->creativeId)
             : null;
     }
 
@@ -71,7 +74,7 @@ class CreativeForm extends Component
     public function open(?int $id = null, ?int $slotId = null, ?string $date = null): void
     {
         $this->resetValidation();
-        $this->reset('creativeId', 'slotId', 'date', 'title', 'design_link', 'caption', 'tov', 'notes', 'confirmDelete', 'reason', 'rejecting', 'reviewVersion');
+        $this->reset('creativeId', 'slotId', 'date', 'title', 'design_link', 'caption', 'tov', 'notes', 'confirmDelete', 'reason', 'rejecting', 'reviewVersion', 'unpublishNote', 'unpublishing', 'publishVersion');
         unset($this->creative);
         $workflow = app(CreativeWorkflow::class);
 
@@ -85,6 +88,7 @@ class CreativeForm extends Component
             $this->creativeId = $creative->id;
             $this->slotId = $creative->slot_id;
             $this->startReview($creative);
+            $this->startPublish($creative);
             $this->date = $creative->date->toDateString();
             foreach (CreativeWorkflow::FIELDS as $key) {
                 $this->{$key} = (string) $creative->{$key};
@@ -205,6 +209,18 @@ class CreativeForm extends Component
         $this->show = false;
         $this->dispatch('creative-saved', id: $creative->id);
         $this->dispatch('toast', message: $decision === 'approved' ? 'اتوافق عليه وراح لقايمة النشر' : 'اتبعت طلب التعديل للأدمن');
+    }
+
+    protected function publishTarget(): ?Creative
+    {
+        return $this->creative;
+    }
+
+    protected function afterPublish(Creative $creative, string $action): void
+    {
+        $this->show = false;
+        $this->dispatch('creative-saved', id: $creative->id);
+        $this->dispatch('toast', message: $action === 'published' ? 'اتسجل إنه اتنشر' : 'اتلغى النشر ورجع لقايمة النشر');
     }
 
     private function safeDate(?string $value): ?CarbonImmutable

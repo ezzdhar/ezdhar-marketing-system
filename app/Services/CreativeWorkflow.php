@@ -220,6 +220,68 @@ class CreativeWorkflow
         });
     }
 
+    // ---- Moderator actions -------------------------------------------------
+
+    /** The client's active Moderators publish its approved creatives. */
+    public function canPublish(User $user, Creative $creative): bool
+    {
+        return $creative->status === S::Approved
+            && $user->isModerator() && $user->active
+            && ! $creative->client->isArchived()
+            && $creative->client->members()->whereKey($user->id)->exists();
+    }
+
+    /**
+     * Approved → published, on all of the client's platforms at once.
+     *
+     * @param  int|null  $seenVersion  version() when the Moderator opened it; refuses if it changed since
+     */
+    public function publish(Creative $creative, User $by, ?int $seenVersion = null): Creative
+    {
+        return DB::transaction(function () use ($creative, $by, $seenVersion) {
+            $creative = $this->fresh($creative);
+            $this->expect($creative, S::Approved);
+            $this->authorize($this->canPublish($by, $creative));
+            $this->expectVersion($creative, $seenVersion);
+
+            $creative->fill(['status' => S::Published, 'published_at' => now(), 'published_by' => $by->id])->save();
+            $this->log($creative, $by, 'published', S::Approved, S::Published);
+
+            $title = $by->name.' نشر "'.$creative->title.'" ('.$creative->client->name.')';
+            $recipients = collect([$creative->admin, $this->notifier->lead()])->filter()->unique('id');
+            $this->notifier->send($recipients, 'creative_published', $title, $this->url($creative));
+
+            return $creative;
+        });
+    }
+
+    /**
+     * Lead only: undo "published". The creative goes back to approved, so it is in the
+     * Moderators' queue again (and the Admin may edit it). Logged with an optional note.
+     */
+    public function unpublish(Creative $creative, User $by, ?string $note = null): Creative
+    {
+        $this->authorize($by->isLead());
+        $note = trim((string) $note) ?: null;
+
+        return DB::transaction(function () use ($creative, $by, $note) {
+            $creative = $this->fresh($creative);
+            $this->expect($creative, S::Published);
+
+            $creative->fill(['status' => S::Approved, 'published_at' => null, 'published_by' => null])->save();
+            $this->log($creative, $by, 'unpublished', S::Published, S::Approved, $note);
+
+            $this->notifier->send(
+                $creative->client->moderators()->get(),
+                'creative_unpublished',
+                'الـ Team Leader لغى نشر "'.$creative->title.'" ('.$creative->client->name.')، فرجع لقايمة النشر'.($note ? ': '.Str::limit($note, 140) : '.'),
+                route('publishing.index', ['creative' => $creative->id]),
+            );
+
+            return $creative;
+        });
+    }
+
     // ---- Helpers -----------------------------------------------------------
 
     public function log(Creative $creative, ?User $by, string $type, ?S $from, ?S $to, ?string $note = null): void
