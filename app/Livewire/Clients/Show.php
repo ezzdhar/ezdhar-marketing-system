@@ -2,9 +2,12 @@
 
 namespace App\Livewire\Clients;
 
+use App\Enums\CreativeStatus;
 use App\Models\Client;
+use App\Models\Creative;
 use App\Models\Slot;
 use App\Services\ClientProgress;
+use App\Services\CreativeWorkflow;
 use App\Services\Notifier;
 use App\Services\PlanScheduler;
 use Carbon\CarbonImmutable;
@@ -25,6 +28,14 @@ class Show extends Component
 
     #[Url]
     public string $month = '';
+
+    /** calendar | list */
+    #[Url]
+    public string $view = 'calendar';
+
+    /** List view status filter ('' = all, 'empty' = plan days without a creative). */
+    #[Url(as: 'status')]
+    public string $listStatus = '';
 
     // File links (Lead)
     public ?string $editingLink = null;
@@ -49,7 +60,19 @@ class Show extends Component
         abort_unless($client->isVisibleTo(auth()->user()), 403);
         $this->clientId = $client->id;
         $this->month = $this->clampMonth($this->month)->format('Y-m');
+        $this->view = in_array($this->view, ['calendar', 'list'], true) ? $this->view : 'calendar';
         $this->loadPageUrls();
+
+        // Links from notifications open the creative straight away.
+        if ($id = (int) request()->query('creative')) {
+            $this->dispatch('open-creative', id: $id);
+        }
+    }
+
+    #[On('creative-saved')]
+    public function refreshCreatives(): void
+    {
+        unset($this->calendar, $this->progress, $this->rows);
     }
 
     #[On('client-saved')]
@@ -92,7 +115,7 @@ class Show extends Component
     public function goToMonth(string $value): void
     {
         $this->month = $this->clampMonth($value)->format('Y-m');
-        unset($this->calendar, $this->progress);
+        unset($this->calendar, $this->progress, $this->rows);
     }
 
     /** @return list<CarbonImmutable> */
@@ -116,7 +139,10 @@ class Show extends Component
         $month = $this->monthDate();
         app(PlanScheduler::class)->ensureMonth($this->client, $month);
 
-        $slots = Slot::where('client_id', $this->clientId)->where('month', $month->toDateString())->get()->keyBy(fn ($s) => $s->date->toDateString());
+        $slots = Slot::where('client_id', $this->clientId)->where('month', $month->toDateString())
+            ->with('creative.admin')->orderBy('date')->get()->keyBy(fn ($s) => $s->date->toDateString());
+        $extras = Creative::where('client_id', $this->clientId)->whereNull('slot_id')->forMonth($month)
+            ->with('admin')->orderBy('id')->get()->groupBy(fn ($c) => $c->date->toDateString());
 
         // Week starts on Saturday: pad the grid to whole weeks on both ends.
         $last = $month->endOfMonth()->startOfDay();
@@ -124,15 +150,56 @@ class Show extends Component
         $to = $last->addDays(6 - ($last->dayOfWeek - CarbonImmutable::SATURDAY + 7) % 7);
 
         $weeks = [];
+        $days = [];
         for ($day = $from; $day->lte($to); $day = $day->addDay()) {
-            $weeks[intdiv((int) round($from->diffInDays($day)), 7)][] = [
+            $key = $day->toDateString();
+            $cell = [
                 'date' => $day,
                 'inMonth' => $day->month === $month->month,
-                'slot' => $slots->get($day->toDateString()),
+                'slot' => $slots->get($key),
+                'extras' => $extras->get($key, collect()),
             ];
+            $weeks[intdiv((int) round($from->diffInDays($day)), 7)][] = $cell;
+            if ($cell['inMonth'] && ($cell['slot'] || $cell['extras']->isNotEmpty())) {
+                $days[] = $cell;
+            }
         }
 
-        return ['weeks' => $weeks, 'slots' => $slots->values()];
+        return ['weeks' => $weeks, 'slots' => $slots->values(), 'days' => $days];
+    }
+
+    /** List view: every plan day and extra of the month, in date order. */
+    #[Computed]
+    public function rows(): array
+    {
+        $rows = [];
+        foreach ($this->calendar['days'] as $cell) {
+            if ($cell['slot']) {
+                $rows[] = ['date' => $cell['date'], 'slot' => $cell['slot'], 'creative' => $cell['slot']->creative];
+            }
+            foreach ($cell['extras'] as $extra) {
+                $rows[] = ['date' => $cell['date'], 'slot' => null, 'creative' => $extra];
+            }
+        }
+
+        return array_values(array_filter($rows, fn ($r) => match ($this->listStatus) {
+            '' => true,
+            'empty' => $r['creative'] === null,
+            'late' => $r['creative'] ? $r['creative']->isLate() : $r['date']->lt(PlanScheduler::today()),
+            default => $r['creative']?->status->value === $this->listStatus,
+        }));
+    }
+
+    public function setView(string $view): void
+    {
+        $this->view = in_array($view, ['calendar', 'list'], true) ? $view : 'calendar';
+    }
+
+    public function setListStatus(string $status): void
+    {
+        $allowed = ['', 'empty', 'late', ...array_map(fn ($c) => $c->value, CreativeStatus::cases())];
+        $this->listStatus = in_array($status, $allowed, true) ? $status : '';
+        unset($this->rows);
     }
 
     #[Computed]
@@ -205,7 +272,7 @@ class Show extends Component
         $scheduler->changePlan($client, (int) $this->planCount, $start, auth()->user());
 
         $this->showPlan = false;
-        unset($this->client, $this->calendar, $this->progress);
+        unset($this->client, $this->calendar, $this->progress, $this->rows);
         $this->dispatch('toast', message: $started
             ? 'تم. الخطة الجديدة هتبدأ من شهر '.$targetMonth->translatedFormat('F')
             : 'تم تعديل الخطة');
@@ -292,6 +359,7 @@ class Show extends Component
             'started' => $scheduler->hasStarted($client),
             'appliesFrom' => $scheduler->changeAppliesFrom($client),
             'canManagePages' => $this->canManagePages(),
+            'canCreate' => app(CreativeWorkflow::class)->canCreate(auth()->user(), $client),
         ])->layout('layouts.app', ['heading' => $client->name, 'back' => route('clients.index')])
             ->title($client->name);
     }

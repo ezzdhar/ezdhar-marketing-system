@@ -121,7 +121,12 @@ class PlanScheduler
         });
     }
 
-    /** Make sure the month's planned days exist. Safe to call on every page view. */
+    /**
+     * Make sure the month's planned days exist. Safe to call on every page view.
+     *
+     * After a plan change, slots that already hold a creative are kept; the month is then
+     * topped up to the new count, skipping the kept days.
+     */
     public function ensureMonth(Client $client, CarbonImmutable $month): void
     {
         $month = $month->startOfMonth();
@@ -135,12 +140,17 @@ class PlanScheduler
             return;
         }
 
-        if (Slot::where('client_id', $client->id)->where('month', $month->toDateString())->exists()) {
+        $startDay = $plan->effective_month->equalTo($month) && $plan->is($client->plans->first()) ? $plan->start_day : 1;
+        $count = min($plan->monthly_count, self::availableDays($month, $startDay));
+
+        $existing = Slot::where('client_id', $client->id)->where('month', $month->toDateString())->pluck('date')
+            ->map(fn (CarbonImmutable $d) => $d->toDateString())->all();
+
+        if (count($existing) >= $count) {
             return;
         }
 
-        $startDay = $plan->effective_month->equalTo($month) && $plan->is($client->plans->first()) ? $plan->start_day : 1;
-        $count = min($plan->monthly_count, self::availableDays($month, $startDay));
+        $days = self::topUp(self::distribute($count, $month, $startDay), $existing);
 
         $now = now();
         $rows = array_map(fn (CarbonImmutable $day) => [
@@ -150,10 +160,39 @@ class PlanScheduler
             'date' => $day->toDateString(),
             'created_at' => $now,
             'updated_at' => $now,
-        ], self::distribute($count, $month, $startDay));
+        ], $days);
 
         // insertOrIgnore + the unique (client_id, date) key make concurrent first views harmless.
         Slot::insertOrIgnore($rows);
+    }
+
+    /**
+     * Drop from the ideal spread one day per slot that already exists: the same day if it is
+     * in the spread, otherwise the closest one left.
+     *
+     * @param  list<CarbonImmutable>  $ideal
+     * @param  list<string>  $existing  Y-m-d
+     * @return list<CarbonImmutable>
+     */
+    public static function topUp(array $ideal, array $existing): array
+    {
+        $left = collect($ideal)->keyBy(fn (CarbonImmutable $d) => $d->toDateString());
+
+        $unmatched = [];
+        foreach ($existing as $date) {
+            $left->has($date) ? $left->forget($date) : $unmatched[] = $date;
+        }
+
+        foreach ($unmatched as $date) {
+            if ($left->isEmpty()) {
+                break;
+            }
+            $target = CarbonImmutable::parse($date);
+            $closest = $left->sortBy(fn (CarbonImmutable $d) => abs($d->diffInDays($target)))->keys()->first();
+            $left->forget($closest);
+        }
+
+        return $left->values()->all();
     }
 
     /** Planned count and plan details for a month, for display. */

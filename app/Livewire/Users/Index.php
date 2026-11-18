@@ -47,6 +47,12 @@ class Index extends Component
     /** @var list<string> */
     public array $openWork = [];
 
+    /** Employee who takes over the open work. */
+    public int|string $reassignTo = '';
+
+    /** @var array<int, string> id => name */
+    public array $reassignCandidates = [];
+
     /** Runs on every request, including Livewire actions, not just the first page load. */
     public function boot(): void
     {
@@ -147,9 +153,29 @@ class Index extends Component
     public function confirmDeactivate(int $id, EmployeeWorkload $workload): void
     {
         $user = $this->findEmployee($id);
+        $this->resetValidation();
         $this->deactivateId = $id;
         $this->openWork = $workload->openItems($user);
+        $this->reassignCandidates = $workload->candidates($user)->pluck('name', 'id')->all();
+        $this->reassignTo = '';
         $this->showDeactivate = true;
+    }
+
+    /** Hand the employee's clients and unfinished creatives to someone with the same role. */
+    public function reassign(EmployeeWorkload $workload): void
+    {
+        $from = $this->findEmployee($this->deactivateId);
+        $this->validate(
+            ['reassignTo' => ['required', 'integer', Rule::in(array_keys($workload->candidates($from)->pluck('name', 'id')->all()))]],
+            ['reassignTo.required' => 'اختار الموظف اللي هيستلم الشغل.', 'reassignTo.in' => 'اختار موظف نشط بنفس الدور.'],
+        );
+
+        $to = $this->findEmployee((int) $this->reassignTo);
+        $moved = $workload->reassign($from, $to, auth()->user());
+
+        $this->openWork = $workload->openItems($from);
+        $this->reassignTo = '';
+        $this->dispatch('toast', message: 'اتنقل الشغل لـ '.$to->name.' ('.$moved['clients'].' عميل، '.$moved['creatives'].' كرييتف)');
     }
 
     public function deactivate(EmployeeWorkload $workload, SessionTerminator $sessions): void

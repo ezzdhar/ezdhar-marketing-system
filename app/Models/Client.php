@@ -63,6 +63,17 @@ class Client extends Model
         return $this->hasMany(Slot::class)->orderBy('date');
     }
 
+    public function creatives(): HasMany
+    {
+        return $this->hasMany(Creative::class)->orderBy('date')->orderBy('id');
+    }
+
+    /** Admins assigned to this client may create and edit its creatives. */
+    public function hasAdmin(User $user): bool
+    {
+        return $user->isAdmin() && $user->active && $this->members()->whereKey($user->id)->exists();
+    }
+
     public function isArchived(): bool
     {
         return $this->archived_at !== null;

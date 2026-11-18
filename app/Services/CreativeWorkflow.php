@@ -1,0 +1,278 @@
+<?php
+
+namespace App\Services;
+
+use App\Enums\CreativeStatus as S;
+use App\Models\Client;
+use App\Models\Creative;
+use App\Models\CreativeEvent;
+use App\Models\Slot;
+use App\Models\User;
+use Carbon\CarbonImmutable;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
+
+/**
+ * Every change to a creative goes through here, so the agreed rules hold whatever screen
+ * triggers them, every transition is written to creative_events, and the right people
+ * are notified.
+ *
+ *   draft → awaiting_approval → approved → published
+ *   awaiting_approval → needs_edits (reason required) → awaiting_approval
+ *   editing an approved creative sends it back to awaiting_approval (Moderators are told)
+ *   only drafts can be deleted; published creatives are read-only
+ */
+class CreativeWorkflow
+{
+    /** Fields the Admin fills in. */
+    public const FIELDS = ['title', 'design_link', 'caption', 'tov', 'notes'];
+
+    public function __construct(private Notifier $notifier) {}
+
+    // ---- Permissions -------------------------------------------------------
+
+    public function canCreate(User $user, Client $client): bool
+    {
+        return ! $client->isArchived() && $client->hasAdmin($user);
+    }
+
+    public function canEdit(User $user, Creative $creative): bool
+    {
+        return $creative->status !== S::Published && $this->canCreate($user, $creative->client);
+    }
+
+    public function canDelete(User $user, Creative $creative): bool
+    {
+        return $creative->status === S::Draft && $this->canCreate($user, $creative->client);
+    }
+
+    // ---- Admin actions -----------------------------------------------------
+
+    /**
+     * New creative: on a plan slot, or an extra on $date when $slot is null.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    public function create(Client $client, User $by, array $data, ?Slot $slot = null, ?CarbonImmutable $date = null): Creative
+    {
+        $this->authorize($this->canCreate($by, $client));
+
+        if ($slot) {
+            abort_unless($slot->client_id === $client->id, 404);
+        } elseif (! $date) {
+            throw ValidationException::withMessages(['date' => 'حدد يوم الكرييتف.']);
+        }
+        $data = $this->only($data);
+        if (! isset($data['title'])) {
+            throw ValidationException::withMessages(['title' => 'اكتب عنوان أو فكرة الكرييتف.']);
+        }
+
+        return DB::transaction(function () use ($client, $by, $data, $slot, $date) {
+            if ($slot && Creative::where('slot_id', $slot->id)->lockForUpdate()->exists()) {
+                throw ValidationException::withMessages(['title' => 'اليوم ده عليه كرييتف بالفعل. افتحه وعدّل عليه.']);
+            }
+
+            $creative = Creative::create($data + [
+                'client_id' => $client->id,
+                'slot_id' => $slot?->id,
+                'date' => ($slot?->date ?? $date)->toDateString(),
+                'status' => S::Draft,
+                'admin_id' => $by->id,
+                'created_by' => $by->id,
+            ]);
+            $this->log($creative, $by, 'created', null, S::Draft);
+
+            return $creative;
+        });
+    }
+
+    /**
+     * Save the Admin's edits. An approved creative goes back to awaiting approval and
+     * leaves the Moderators' queue.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    public function update(Creative $creative, User $by, array $data, ?CarbonImmutable $date = null): Creative
+    {
+        return DB::transaction(function () use ($creative, $by, $data, $date) {
+            $creative = $this->fresh($creative);
+            $this->authorize($this->canEdit($by, $creative));
+
+            $creative->fill($this->only($data));
+            if ($date && $creative->isExtra()) {
+                $creative->date = $date->toDateString();
+            }
+
+            if (! $creative->isDirty()) {
+                return $creative;
+            }
+
+            if ($creative->status === S::Approved) {
+                $creative->fill(['status' => S::AwaitingApproval, 'submitted_at' => now(), 'approved_at' => null, 'approved_by' => null])->save();
+                $this->log($creative, $by, 'edited_after_approval', S::Approved, S::AwaitingApproval);
+
+                $this->notifier->send(
+                    $creative->client->moderators()->get(),
+                    'creative_unapproved',
+                    $by->name.' عدّل "'.$creative->title.'" ('.$creative->client->name.') بعد الموافقة، فاتشال من قايمة النشر لحد ما يتوافق عليه تاني.',
+                    $this->url($creative),
+                );
+                $this->notifyLeadSubmitted($creative, $by, again: true);
+            } else {
+                $creative->save();
+                $this->log($creative, $by, 'updated', $creative->status, $creative->status);
+            }
+
+            return $creative;
+        });
+    }
+
+    /** Draft or needs-edits → awaiting approval. The design link is the creative itself, so it is required. */
+    public function submit(Creative $creative, User $by): Creative
+    {
+        return DB::transaction(function () use ($creative, $by) {
+            $creative = $this->fresh($creative);
+            $this->authorize($this->canEdit($by, $creative));
+            $this->expect($creative, S::Draft, S::NeedsEdits);
+
+            if (blank($creative->design_link)) {
+                throw ValidationException::withMessages(['design_link' => 'حط لينك الديزاين الأول، هو ده الكرييتف نفسه.']);
+            }
+
+            $from = $creative->status;
+            $creative->fill(['status' => S::AwaitingApproval, 'submitted_at' => now()])->save();
+            $this->log($creative, $by, $from === S::NeedsEdits ? 'resubmitted' : 'submitted', $from, S::AwaitingApproval);
+            $this->notifyLeadSubmitted($creative, $by, again: $from === S::NeedsEdits);
+
+            return $creative;
+        });
+    }
+
+    public function delete(Creative $creative, User $by): void
+    {
+        DB::transaction(function () use ($creative, $by) {
+            $creative = $this->fresh($creative);
+            $this->authorize($this->canDelete($by, $creative));
+            $creative->delete();
+        });
+    }
+
+    // ---- Lead actions (screens arrive in phase 4) --------------------------
+
+    public function approve(Creative $creative, User $by): Creative
+    {
+        $this->authorize($by->isLead());
+
+        return DB::transaction(function () use ($creative, $by) {
+            $creative = $this->fresh($creative);
+            $this->expect($creative, S::AwaitingApproval);
+
+            $creative->fill(['status' => S::Approved, 'approved_at' => now(), 'approved_by' => $by->id, 'rejection_reason' => null])->save();
+            $this->log($creative, $by, 'approved', S::AwaitingApproval, S::Approved);
+
+            $this->notifier->send(
+                $creative->client->moderators()->get(),
+                'creative_approved',
+                '"'.$creative->title.'" ('.$creative->client->name.') جاهز للنشر يوم '.$creative->date->translatedFormat('j F'),
+                $this->url($creative),
+            );
+            if ($creative->admin) {
+                $this->notifier->send($creative->admin, 'creative_approved', 'اتوافق على "'.$creative->title.'" ('.$creative->client->name.')', $this->url($creative));
+            }
+
+            return $creative;
+        });
+    }
+
+    public function reject(Creative $creative, User $by, string $reason): Creative
+    {
+        $this->authorize($by->isLead());
+        $reason = trim($reason);
+        if ($reason === '') {
+            throw ValidationException::withMessages(['reason' => 'اكتب سبب طلب التعديل.']);
+        }
+
+        return DB::transaction(function () use ($creative, $by, $reason) {
+            $creative = $this->fresh($creative);
+            $this->expect($creative, S::AwaitingApproval);
+
+            $creative->fill(['status' => S::NeedsEdits, 'rejection_reason' => $reason])->save();
+            $this->log($creative, $by, 'rejected', S::AwaitingApproval, S::NeedsEdits, $reason);
+
+            if ($creative->admin) {
+                $this->notifier->send($creative->admin, 'creative_rejected', '"'.$creative->title.'" ('.$creative->client->name.') محتاج تعديل: '.$reason, $this->url($creative));
+            }
+
+            return $creative;
+        });
+    }
+
+    // ---- Helpers -----------------------------------------------------------
+
+    public function log(Creative $creative, ?User $by, string $type, ?S $from, ?S $to, ?string $note = null): void
+    {
+        CreativeEvent::create([
+            'creative_id' => $creative->id,
+            'user_id' => $by?->id,
+            'type' => $type,
+            'from_status' => $from,
+            'to_status' => $to,
+            'note' => $note,
+        ]);
+    }
+
+    public function url(Creative $creative): string
+    {
+        return route('clients.show', ['client' => $creative->client_id, 'month' => $creative->date->format('Y-m'), 'creative' => $creative->id]);
+    }
+
+    private function notifyLeadSubmitted(Creative $creative, User $by, bool $again): void
+    {
+        $lead = $this->notifier->lead();
+        if (! $lead) {
+            return;
+        }
+
+        $this->notifier->send(
+            $lead,
+            'creative_submitted',
+            $by->name.($again ? ' بعت تاني ' : ' بعت ').'"'.$creative->title.'" ('.$creative->client->name.') للموافقة',
+            $this->url($creative),
+        );
+    }
+
+    /** @param  array<string, mixed>  $data */
+    private function only(array $data): array
+    {
+        $out = [];
+        foreach (self::FIELDS as $key) {
+            if (array_key_exists($key, $data)) {
+                $value = is_string($data[$key]) ? trim($data[$key]) : $data[$key];
+                $out[$key] = $value === '' ? null : $value;
+            }
+        }
+
+        if (array_key_exists('title', $out) && $out['title'] === null) {
+            throw ValidationException::withMessages(['title' => 'اكتب عنوان أو فكرة الكرييتف.']);
+        }
+
+        return $out;
+    }
+
+    private function fresh(Creative $creative): Creative
+    {
+        return Creative::with('client')->lockForUpdate()->findOrFail($creative->id);
+    }
+
+    private function expect(Creative $creative, S ...$allowed): void
+    {
+        if (! $creative->hasStatus(...$allowed)) {
+            throw ValidationException::withMessages(['status' => 'الكرييتف حالته اتغيرت ('.$creative->status->label().'). حدّث الصفحة.']);
+        }
+    }
+
+    private function authorize(bool $allowed): void
+    {
+        abort_unless($allowed, 403);
+    }
+}

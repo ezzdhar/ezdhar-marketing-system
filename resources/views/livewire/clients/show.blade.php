@@ -148,74 +148,68 @@
     {{-- Month plan --}}
     <section aria-labelledby="plan-h">
         <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
-            <h2 id="plan-h" class="text-lg font-bold text-ink">خطة الشهر</h2>
-            <div class="flex items-center gap-2">
-                @php($options = $this->monthOptions())
-                @php($idx = collect($options)->search(fn ($m) => $m->format('Y-m') === $month))
-                <button type="button" wire:click="goToMonth('{{ ($options[$idx - 1] ?? null)?->format('Y-m') ?? $month }}')" @disabled($idx === 0) class="rounded-lg p-2 text-ink-dark hover:bg-ink-light disabled:opacity-30" aria-label="الشهر السابق"><x-lucide-chevron-right class="size-5" /></button>
-                <select wire:change="goToMonth($event.target.value)" class="h-10 rounded-lg border-0 bg-transparent pl-8 text-base font-bold text-brand-dark focus:ring-2 focus:ring-brand-light" aria-label="اختيار الشهر">
-                    @foreach ($options as $opt)
-                        <option value="{{ $opt->format('Y-m') }}" @selected($opt->format('Y-m') === $month)>{{ $opt->translatedFormat('F Y') }}</option>
+            <div class="flex flex-wrap items-center gap-3">
+                <h2 id="plan-h" class="text-lg font-bold text-ink">خطة الشهر</h2>
+                <div class="flex items-center gap-1">
+                    @php($options = $this->monthOptions())
+                    @php($idx = collect($options)->search(fn ($m) => $m->format('Y-m') === $month))
+                    <button type="button" wire:click="goToMonth('{{ ($options[$idx - 1] ?? null)?->format('Y-m') ?? $month }}')" @disabled($idx === 0) class="rounded-lg p-2 text-ink-dark hover:bg-ink-light disabled:opacity-30" aria-label="الشهر السابق"><x-lucide-chevron-right class="size-5" /></button>
+                    <select wire:change="goToMonth($event.target.value)" class="h-10 rounded-lg border-0 bg-transparent pl-8 text-base font-bold text-brand-dark focus:ring-2 focus:ring-brand-light" aria-label="اختيار الشهر">
+                        @foreach ($options as $opt)
+                            <option value="{{ $opt->format('Y-m') }}" @selected($opt->format('Y-m') === $month)>{{ $opt->translatedFormat('F Y') }}</option>
+                        @endforeach
+                    </select>
+                    <button type="button" wire:click="goToMonth('{{ ($options[$idx + 1] ?? null)?->format('Y-m') ?? $month }}')" @disabled($idx === count($options) - 1) class="rounded-lg p-2 text-ink-dark hover:bg-ink-light disabled:opacity-30" aria-label="الشهر التالي"><x-lucide-chevron-left class="size-5" /></button>
+                </div>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+                <div class="inline-flex rounded-lg bg-ink-light p-1" role="tablist" aria-label="طريقة العرض">
+                    @foreach (['calendar' => ['التقويم', 'calendar-days'], 'list' => ['القايمة', 'list']] as $key => [$label, $icon])
+                        <button type="button" wire:click="setView('{{ $key }}')" role="tab" aria-selected="{{ $view === $key ? 'true' : 'false' }}"
+                            @class(['inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition', 'bg-white text-ink shadow-sm' => $view === $key, 'text-ink-dark hover:text-ink' => $view !== $key])>
+                            <x-dynamic-component :component="'lucide-'.$icon" class="size-4" /> {{ $label }}
+                        </button>
                     @endforeach
-                </select>
-                <button type="button" wire:click="goToMonth('{{ ($options[$idx + 1] ?? null)?->format('Y-m') ?? $month }}')" @disabled($idx === count($options) - 1) class="rounded-lg p-2 text-ink-dark hover:bg-ink-light disabled:opacity-30" aria-label="الشهر التالي"><x-lucide-chevron-left class="size-5" /></button>
+                </div>
+                @if ($canCreate)
+                    <x-button size="sm" variant="secondary" icon="sparkles" wire:click="$dispatch('open-creative', { date: '{{ $monthDate->max($today)->min($monthDate->endOfMonth()->startOfDay())->toDateString() }}' })">كرييتف إضافي</x-button>
+                @endif
             </div>
         </div>
 
         @php($p = $this->progress)
-        <div class="mb-4 flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-ink-dark">
-            <span><b class="text-ink">{{ $p['planned'] }}</b> بوست في الخطة</span>
-            <span><b class="text-ink">{{ $p['published'] }}</b> اتنشر</span>
-            <span class="inline-flex items-center gap-1.5"><span class="size-2.5 rounded-full bg-ink-light-active"></span> فاضي</span>
+        <div class="card mb-4 p-4">
+            <div class="mb-3 flex items-center gap-3">
+                <div class="flex h-2.5 flex-1 overflow-hidden rounded-full bg-ink-light-active" role="progressbar" aria-valuenow="{{ $p['percent'] }}" aria-valuemin="0" aria-valuemax="100" aria-label="نسبة النشر">
+                    @if ($p['planned'])
+                        <span class="bg-brand" style="width: {{ $p['published'] * 100 / $p['planned'] }}%"></span>
+                        <span class="bg-blue-500" style="width: {{ $p['approved'] * 100 / $p['planned'] }}%"></span>
+                        <span class="bg-amber-400" style="width: {{ $p['awaiting'] * 100 / $p['planned'] }}%"></span>
+                    @endif
+                </div>
+                <span class="text-sm font-bold text-ink">{{ $p['published'] }}/{{ $p['planned'] }}</span>
+            </div>
+            <div class="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-ink-dark">
+                <span><b class="text-ink">{{ $p['planned'] }}</b> بوست في الخطة</span>
+                <span class="inline-flex items-center gap-1.5"><span class="size-2.5 rounded-full bg-brand"></span> اتنشر <b class="text-ink">{{ $p['published'] }}</b></span>
+                <span class="inline-flex items-center gap-1.5"><span class="size-2.5 rounded-full bg-blue-500"></span> اتوافق عليه <b class="text-ink">{{ $p['approved'] }}</b></span>
+                <span class="inline-flex items-center gap-1.5"><span class="size-2.5 rounded-full bg-amber-400"></span> مستني الموافقة <b class="text-ink">{{ $p['awaiting'] }}</b></span>
+                <span class="inline-flex items-center gap-1.5"><span class="size-2.5 rounded-full bg-ink-light-active"></span> لسه <b class="text-ink">{{ $p['empty'] }}</b></span>
+                @if ($p['late'])<span class="inline-flex items-center gap-1 text-danger-dark"><x-lucide-clock-alert class="size-3.5" /> متأخر <b>{{ $p['late'] }}</b></span>@endif
+                @if ($p['extras'])<span class="inline-flex items-center gap-1"><x-lucide-sparkles class="size-3.5" /> إضافي <b class="text-ink">{{ $p['extras'] }}</b></span>@endif
+            </div>
         </div>
 
-        @if ($p['planned'] === 0)
+        @if ($p['planned'] === 0 && empty($this->calendar['days']))
             <x-empty-state icon="calendar-off" title="مفيش بوستات في الشهر ده" :description="$client->isArchived() ? 'العميل مؤرشف.' : 'الخطة بتبدأ '.$client->firstMonth()?->translatedFormat('F Y').'.'" />
+        @elseif ($view === 'list')
+            @include('livewire.clients.partials.creatives-list')
         @else
-            {{-- Desktop / tablet: month grid --}}
-            <div class="hidden overflow-hidden rounded-2xl border border-ink-light-active md:block">
-                <div class="grid grid-cols-7 bg-ink-light/70 text-center text-xs font-semibold text-ink-dark-active">
-                    @foreach (['السبت', 'الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة'] as $dayName)
-                        <div class="py-3">{{ $dayName }}</div>
-                    @endforeach
-                </div>
-                @foreach ($this->calendar['weeks'] as $week)
-                    <div class="grid grid-cols-7 border-t border-ink-light-active">
-                        @foreach ($week as $cell)
-                            @php($isToday = $cell['date']->equalTo($today))
-                            <div @class([
-                                'min-h-28 border-l border-ink-light-active p-2.5 last:border-l-0',
-                                'bg-white' => $cell['inMonth'],
-                                'bg-ink-light/40' => ! $cell['inMonth'],
-                            ])>
-                                <span @class([
-                                    'inline-grid size-7 place-items-center rounded-full text-xs',
-                                    'bg-brand font-bold text-white' => $isToday,
-                                    'text-ink' => ! $isToday && $cell['inMonth'],
-                                    'text-ink-muted' => ! $cell['inMonth'],
-                                ])>{{ $cell['date']->day }}</span>
-                                @if ($cell['slot'])
-                                    <div class="mt-2 flex items-center gap-1.5 rounded-md bg-ink-light px-2 py-1.5 text-xs text-ink-dark-active">
-                                        <x-lucide-circle-dashed class="size-3.5 shrink-0" /> بوست الخطة
-                                    </div>
-                                @endif
-                            </div>
-                        @endforeach
-                    </div>
-                @endforeach
-            </div>
-
-            {{-- Mobile: list of planned days --}}
-            <ul class="card divide-y divide-ink-light md:hidden">
-                @foreach ($this->calendar['slots'] as $slot)
-                    <li class="flex items-center justify-between px-4 py-3 text-sm" wire:key="ms-{{ $slot->id }}">
-                        <span @class(['font-semibold', 'text-brand-dark' => $slot->date->equalTo($today)])>{{ $slot->date->translatedFormat('l j F') }}</span>
-                        <span class="inline-flex items-center gap-1.5 rounded-md bg-ink-light px-2 py-1 text-xs text-ink-dark-active"><x-lucide-circle-dashed class="size-3.5" /> بوست الخطة</span>
-                    </li>
-                @endforeach
-            </ul>
+            @include('livewire.clients.partials.creatives-calendar')
         @endif
     </section>
+
+    <livewire:creatives.creative-form :client-id="$client->id" />
 
     @if ($isLead)
         <livewire:clients.client-form />

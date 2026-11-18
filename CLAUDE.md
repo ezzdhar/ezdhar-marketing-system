@@ -34,7 +34,7 @@ Internal tool for one agency. Replaces a Google Sheet. Arabic, RTL, Cairo font, 
 - Calendar week starts on Saturday. Timezone Africa/Cairo.
 
 ## Notifications (in-app only, polled)
-submitted → Lead · approved → client's Moderators + creating Admin · rejected (with reason) → creating Admin · published → creating Admin + Lead · edited after approval → Moderators · client pages all ready → Lead · 5 days before month end → Lead.
+submitted / resubmitted → Lead · approved → client's Moderators + creating Admin · rejected (with reason) → creating Admin · published → creating Admin + Lead · edited after approval → Moderators (+ Lead, as a new submission) · work reassigned → new owner · client pages all ready → Lead · 5 days before month end → Lead.
 
 ## Design
 Figma tokens live in `resources/css/app.css` (`brand-*` green, `danger-*` red, `ink-*` grey, `cream`). Shared Blade components in `resources/views/components` (button, input with on-border label, select, badge, modal, empty-state, avatar, page-header). Icons: `blade-lucide-icons` (`<x-lucide-name />`). Inside a component tag, never put `@if` directives — wrap in an element instead (Blade won't compile it).
@@ -42,7 +42,7 @@ Figma tokens live in `resources/css/app.css` (`brand-*` green, `danger-*` red, `
 ## Phases
 1. ✅ Foundation: login, forced password change, roles, employees, platforms, layout.
 2. ✅ Clients & plan: client CRUD/archive, members, platforms, slot generation, month-end reminder, social pages, notifications bell.
-3. Creatives (Admin): calendar + list, form, drafts/submit, extras, edit after rejection, workload reassignment.
+3. ✅ Creatives (Admin): calendar + list, form, drafts/submit, extras, edit after rejection, workload reassignment.
 4. Approvals (Lead): approvals inbox, dashboard + tasks, notifications, history.
 5. Publishing (Moderator): today/late/published, copy caption, confirm publish, Lead undo.
 6. Polish & launch: mobile pass, empty/error states, demo data, deploy, team trial.

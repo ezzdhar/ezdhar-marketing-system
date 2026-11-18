@@ -130,8 +130,24 @@
                         @foreach ($openWork as $line)<li>{{ $line }}</li>@endforeach
                     </ul>
                 </div>
-                <p class="text-sm text-ink-dark">انقل الشغل ده لموظف تاني الأول، وبعدين ارجع أوقف الحساب.</p>
-                <x-button variant="neutral" x-on:click="open = false">تمام</x-button>
+                @if ($reassignCandidates)
+                    <form wire:submit="reassign" class="space-y-4" novalidate>
+                        <p class="text-sm text-ink-dark">انقل كل شغله لموظف تاني بنفس الدور: هيتضاف على عملائه، وياخد الكرييتفس اللي لسه ما خلصتش. بعدها تقدر توقف الحساب.</p>
+                        <x-select label="الموظف اللي هيستلم الشغل" wire:model="reassignTo">
+                            <option value="">اختار…</option>
+                            @foreach ($reassignCandidates as $cid => $cname)
+                                <option value="{{ $cid }}">{{ $cname }}</option>
+                            @endforeach
+                        </x-select>
+                        <div class="flex gap-3">
+                            <x-button type="submit" icon="arrow-left-right" loading="reassign">نقل الشغل</x-button>
+                            <x-button variant="neutral" x-on:click="open = false">إلغاء</x-button>
+                        </div>
+                    </form>
+                @else
+                    <p class="text-sm text-ink-dark">مفيش موظف نشط تاني بنفس الدور يستلم الشغل. ضيف موظف الأول، وبعدين ارجع انقل له الشغل.</p>
+                    <x-button variant="neutral" x-on:click="open = false">تمام</x-button>
+                @endif
             </div>
         @else
             <div class="space-y-6">
