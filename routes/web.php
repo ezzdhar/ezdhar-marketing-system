@@ -1,6 +1,10 @@
 <?php
 
 use App\Livewire\Account\Profile;
+use App\Livewire\Activity\Index as ActivityIndex;
+use App\Livewire\Approvals\Index as ApprovalsIndex;
+use App\Livewire\Dashboard\Index as Dashboard;
+use App\Livewire\Notifications\Index as NotificationsIndex;
 use App\Livewire\Auth\ChangePassword;
 use App\Livewire\Auth\Login;
 use App\Livewire\Clients\Index as ClientsIndex;
@@ -31,16 +35,19 @@ Route::middleware(['auth', 'active', 'remind.lead'])->group(function () {
     Route::middleware('password.changed')->group(function () {
         Route::get('/', fn () => redirect()->route(Navigation::homeRoute(auth()->user())))->name('home');
         Route::get('/account', Profile::class)->name('profile');
+        Route::get('/notifications', NotificationsIndex::class)->name('notifications.index');
 
-        // Later phases (placeholders for now)
-        Route::get('/dashboard', ComingSoon::class)->middleware('role:lead')->name('dashboard');
         Route::get('/clients', ClientsIndex::class)->name('clients.index');
         Route::get('/clients/{client}', ClientsShow::class)->name('clients.show');
-        Route::get('/approvals', ComingSoon::class)->middleware('role:lead,admin')->name('approvals.index');
+        Route::get('/approvals', ApprovalsIndex::class)->middleware('role:lead,admin')->name('approvals.index');
+
+        // Phase 5 (placeholder for now)
         Route::get('/publishing', ComingSoon::class)->middleware('role:moderator')->name('publishing.index');
 
-        // Lead administration
+        // Lead
         Route::middleware('role:lead')->group(function () {
+            Route::get('/dashboard', Dashboard::class)->name('dashboard');
+            Route::get('/activity', ActivityIndex::class)->name('activity.index');
             Route::get('/users', UsersIndex::class)->name('users.index');
             Route::get('/platforms', PlatformsIndex::class)->name('platforms.index');
         });

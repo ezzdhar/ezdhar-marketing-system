@@ -4,6 +4,7 @@ namespace App\Livewire\Layout;
 
 use App\Models\UserNotification;
 use Livewire\Attributes\Computed;
+use Livewire\Attributes\On;
 use Livewire\Component;
 
 /** Header bell. Polls every minute (no websockets on shared hosting). */
@@ -30,6 +31,12 @@ class NotificationsBell extends Component
             return $this->redirect($note->url, navigate: true);
         }
 
+        unset($this->items, $this->unread);
+    }
+
+    #[On('notifications-read')]
+    public function refresh(): void
+    {
         unset($this->items, $this->unread);
     }
 

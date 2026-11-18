@@ -3,6 +3,7 @@
 namespace App\Livewire\Creatives;
 
 use App\Enums\CreativeStatus;
+use App\Livewire\Concerns\ReviewsCreatives;
 use App\Models\Client;
 use App\Models\Creative;
 use App\Models\Slot;
@@ -16,9 +17,12 @@ use Livewire\Component;
 /**
  * Modal to add, edit, submit or delete a creative of one client. Opens read-only for
  * anyone who can see the client but may not edit (Lead, Moderators, published creatives).
+ * The Lead can approve or request edits from here too.
  */
 class CreativeForm extends Component
 {
+    use ReviewsCreatives;
+
     #[Locked]
     public int $clientId;
 
@@ -67,7 +71,7 @@ class CreativeForm extends Component
     public function open(?int $id = null, ?int $slotId = null, ?string $date = null): void
     {
         $this->resetValidation();
-        $this->reset('creativeId', 'slotId', 'date', 'title', 'design_link', 'caption', 'tov', 'notes', 'confirmDelete');
+        $this->reset('creativeId', 'slotId', 'date', 'title', 'design_link', 'caption', 'tov', 'notes', 'confirmDelete', 'reason', 'rejecting', 'reviewVersion');
         unset($this->creative);
         $workflow = app(CreativeWorkflow::class);
 
@@ -80,6 +84,7 @@ class CreativeForm extends Component
             }
             $this->creativeId = $creative->id;
             $this->slotId = $creative->slot_id;
+            $this->startReview($creative);
             $this->date = $creative->date->toDateString();
             foreach (CreativeWorkflow::FIELDS as $key) {
                 $this->{$key} = (string) $creative->{$key};
@@ -188,6 +193,18 @@ class CreativeForm extends Component
         $this->show = false;
         $this->dispatch('creative-saved', id: null);
         $this->dispatch('toast', message: 'اتمسحت المسودة');
+    }
+
+    protected function reviewTarget(): ?Creative
+    {
+        return $this->creative;
+    }
+
+    protected function afterReview(Creative $creative, string $decision): void
+    {
+        $this->show = false;
+        $this->dispatch('creative-saved', id: $creative->id);
+        $this->dispatch('toast', message: $decision === 'approved' ? 'اتوافق عليه وراح لقايمة النشر' : 'اتبعت طلب التعديل للأدمن');
     }
 
     private function safeDate(?string $value): ?CarbonImmutable
