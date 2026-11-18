@@ -56,6 +56,11 @@ class Creative extends Model
         return $this->belongsTo(User::class, 'created_by');
     }
 
+    public function publisher(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'published_by');
+    }
+
     public function events(): HasMany
     {
         return $this->hasMany(CreativeEvent::class)->orderByDesc('id');
@@ -83,6 +88,12 @@ class Creative extends Model
         return ! $this->isLate()
             && ! $this->hasStatus(CreativeStatus::Approved, CreativeStatus::Published)
             && $this->date->lte(PlanScheduler::today()->addDays(self::AT_RISK_DAYS));
+    }
+
+    /** In the Moderators' queue: approved and waiting to be published. */
+    public function scopeToPublish(Builder $query): Builder
+    {
+        return $query->where('status', CreativeStatus::Approved->value);
     }
 
     public function scopeUnfinished(Builder $query): Builder

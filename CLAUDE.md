@@ -44,7 +44,7 @@ Figma tokens live in `resources/css/app.css` (`brand-*` green, `danger-*` red, `
 2. ✅ Clients & plan: client CRUD/archive, members, platforms, slot generation, month-end reminder, social pages, notifications bell.
 3. ✅ Creatives (Admin): calendar + list, form, drafts/submit, extras, edit after rejection, workload reassignment.
 4. ✅ Approvals (Lead): approvals inbox, dashboard + tasks, notifications page, activity log.
-5. Publishing (Moderator): today/late/published, copy caption, confirm publish, Lead undo.
+5. ✅ Publishing (Moderator): today/late/published, copy caption, confirm publish, Lead undo.
 6. Polish & launch: mobile pass, empty/error states, demo data, deploy, team trial.
 
 ## Implementation notes
@@ -57,6 +57,7 @@ Figma tokens live in `resources/css/app.css` (`brand-*` green, `danger-*` red, `
 - Approvals: `Livewire\Approvals\Index` (Lead inbox with review modal that auto-opens the next awaiting item; Admin sees their clients' needs-edits/awaiting/approved). Approve/reject UI lives in the `Livewire\Concerns\ReviewsCreatives` trait, also used by `CreativeForm` so the Lead can decide from the client page. Decisions pass `CreativeWorkflow::version()` (latest event id) and are refused if the Admin edited meanwhile. "Submitted" notifications link to `/approvals?creative=ID`.
 - Dashboard: `App\Services\LeadDashboard` computes totals, late/at-risk days (current month + the at-risk window, plan days and extras) and the task list. Nothing is stored.
 - `/activity` (Lead) is the full `creative_events` log; `/notifications` lists all of a user's notifications.
+- Publishing: `Livewire\Publishing\Index` (`/publishing`, Moderators) lists approved creatives of their clients in tabs today / late / upcoming, plus the latest published. Each opens with design, caption (copy), the client's pages, and a per-platform checklist that must be ticked before "تم النشر" (checklist is UI-only; one publish covers all platforms). `CreativeWorkflow::publish()` (client's Moderators only, approved only, version-checked) and `unpublish()` (Lead only, optional note, back to approved → Moderator queue, Moderators notified). UI shared via the `Livewire\Concerns\PublishesCreatives` trait, also used by `CreativeForm` (Moderator publishes / Lead undoes from the client page). Publishing ahead of the day is allowed (scheduled posts).
 - Month-end reminder is raised lazily by the `remind.lead` middleware when the Lead opens a page; the clients list also shows a banner.
 
 ## Commands

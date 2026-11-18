@@ -71,6 +71,9 @@
             @if ($this->canReview())
                 <div class="mt-6">@include('livewire.creatives.partials.review-actions')</div>
             @endif
+            @if ($this->canPublish() || $this->canUnpublish())
+                <div class="mt-6">@include('livewire.creatives.partials.publish-actions', ['creative' => $c])</div>
+            @endif
             <div class="mt-6"><x-button variant="neutral" x-on:click="open = false">قفل</x-button></div>
         @endif
 
