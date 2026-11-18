@@ -74,16 +74,7 @@
                 @endisset
                 <p class="truncate text-base font-bold text-ink">{{ $heading ?? '' }}</p>
             </div>
-            <div x-data="{ open: false }" class="relative">
-                <button type="button" x-on:click="open = !open" class="relative rounded-lg p-2 text-ink-dark-active hover:bg-ink-light" aria-label="الإشعارات">
-                    <x-lucide-bell class="size-6" />
-                </button>
-                <div x-show="open" x-cloak x-on:click.outside="open = false" x-transition.origin.top.left
-                     class="absolute left-0 top-12 z-30 w-80 overflow-hidden rounded-2xl bg-white shadow-[0_8px_32px_rgba(0,0,0,0.12)]">
-                    <p class="border-b border-ink-light px-4 py-3 text-sm font-semibold">الإشعارات</p>
-                    <p class="px-4 py-8 text-center text-sm text-ink-soft">لا توجد إشعارات حاليًا</p>
-                </div>
-            </div>
+            <livewire:layout.notifications-bell />
         </header>
 
         <main>

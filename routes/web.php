@@ -3,6 +3,8 @@
 use App\Livewire\Account\Profile;
 use App\Livewire\Auth\ChangePassword;
 use App\Livewire\Auth\Login;
+use App\Livewire\Clients\Index as ClientsIndex;
+use App\Livewire\Clients\Show as ClientsShow;
 use App\Livewire\ComingSoon;
 use App\Livewire\Platforms\Index as PlatformsIndex;
 use App\Livewire\Users\Index as UsersIndex;
@@ -23,7 +25,7 @@ Route::post('/logout', function (Request $request) {
     return redirect()->route('login');
 })->middleware('auth')->name('logout');
 
-Route::middleware(['auth', 'active'])->group(function () {
+Route::middleware(['auth', 'active', 'remind.lead'])->group(function () {
     Route::get('/password/change', ChangePassword::class)->name('password.change');
 
     Route::middleware('password.changed')->group(function () {
@@ -32,7 +34,8 @@ Route::middleware(['auth', 'active'])->group(function () {
 
         // Later phases (placeholders for now)
         Route::get('/dashboard', ComingSoon::class)->middleware('role:lead')->name('dashboard');
-        Route::get('/clients', ComingSoon::class)->name('clients.index');
+        Route::get('/clients', ClientsIndex::class)->name('clients.index');
+        Route::get('/clients/{client}', ClientsShow::class)->name('clients.show');
         Route::get('/approvals', ComingSoon::class)->middleware('role:lead,admin')->name('approvals.index');
         Route::get('/publishing', ComingSoon::class)->middleware('role:moderator')->name('publishing.index');
 

@@ -41,11 +41,20 @@ Figma tokens live in `resources/css/app.css` (`brand-*` green, `danger-*` red, `
 
 ## Phases
 1. ✅ Foundation: login, forced password change, roles, employees, platforms, layout.
-2. Clients & plan: client CRUD/archive, members, platforms, slot generation, month-end reminder, social pages.
+2. ✅ Clients & plan: client CRUD/archive, members, platforms, slot generation, month-end reminder, social pages, notifications bell.
 3. Creatives (Admin): calendar + list, form, drafts/submit, extras, edit after rejection, workload reassignment.
 4. Approvals (Lead): approvals inbox, dashboard + tasks, notifications, history.
 5. Publishing (Moderator): today/late/published, copy caption, confirm publish, Lead undo.
 6. Polish & launch: mobile pass, empty/error states, demo data, deploy, team trial.
+
+## Implementation notes
+- Plans: `App\Services\PlanScheduler` (distribute, ensureMonth, changePlan). `client_plans` is versioned by `effective_month`; `start_day` only applies to the client's first month.
+- Slots are generated lazily by `ensureMonth()` (idempotent, unique `client_id+date`). After a plan change, future-month slots are deleted via `Slot::unused()` and regenerated on next view. **Phase 3 must narrow `Slot::scopeUnused()` to slots without creatives.**
+- Date-only columns use the `App\Casts\PlainDate` cast (stores `Y-m-d`) and queries compare with `->toDateString()`; Laravel's `date` cast stores a time part and breaks SQLite equality.
+- `App\Services\ClientProgress` returns zero creative counts until phase 3 wires creatives in.
+- `App\Services\EmployeeWorkload` blocks deactivating the only Admin/Moderator of an active client; phase 3 adds unfinished creatives and a reassign action.
+- Notifications: `user_notifications` + `App\Services\Notifier` (dedupe key for one-off notices); header bell `Livewire\Layout\NotificationsBell` polls every 60s.
+- Month-end reminder is raised lazily by the `remind.lead` middleware when the Lead opens a page; the clients list also shows a banner.
 
 ## Commands
 - `php artisan test` — feature tests (SQLite in-memory).

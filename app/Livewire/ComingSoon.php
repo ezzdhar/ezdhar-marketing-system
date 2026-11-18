@@ -9,7 +9,6 @@ class ComingSoon extends Component
 {
     private const PAGES = [
         'dashboard' => ['الرئيسية', 'الداشبورد والمهام والطلبات المنتظرة', 4],
-        'clients.index' => ['العملاء', 'العملاء وخطط الشهر والتقويم', 2],
         'approvals.index' => ['الموافقات', 'صندوق الموافقات والرفض بالسبب', 4],
         'publishing.index' => ['المنشورات', 'شغل النهاردة والمتأخر وتم النشر', 5],
     ];
