@@ -54,6 +54,10 @@
     html { -webkit-tap-highlight-color: transparent; }
     body { @apply bg-white text-ink antialiased; }
     [x-cloak] { display: none !important; }
+    /* The hand cursor on anything clickable (Tailwind 4 leaves buttons with the arrow). */
+    button:not(:disabled), [role='button'], [role='tab'], [role='switch'], a[href], summary, label:has(input),
+    select, input[type='checkbox'], input[type='radio'], input[type='date'] { cursor: pointer; }
+    button:disabled, [aria-disabled='true'] { cursor: not-allowed; }
     /* Latin-only values (emails, URLs, passwords) read left-to-right inside RTL forms. */
     input[type='email'], input[type='url'], input[type='password'], .ltr { direction: ltr; text-align: right; }
 }

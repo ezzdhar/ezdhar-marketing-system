@@ -7,7 +7,7 @@
     ][$tab];
 @endphp
 <div>
-    <x-page-header title="الموافقات" :subtitle="$isLead ? 'راجع الكرييتفس، ووافق أو اطلب تعديل بالسبب.' : 'حالة الكرييتفس اللي بعتّها للموافقة.'" />
+    <x-page-header :title="$isLead ? 'الكرييتفز' : 'الموافقات'" :subtitle="$isLead ? 'راجع الكرييتفس، ووافق أو اطلب تعديل بالسبب.' : 'حالة الكرييتفس اللي بعتّها للموافقة.'" />
 
     <div class="mb-6 flex flex-wrap items-center justify-between gap-3">
         <div class="flex flex-wrap gap-2" role="tablist">

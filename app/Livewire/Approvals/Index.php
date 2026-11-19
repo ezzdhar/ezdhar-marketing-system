@@ -187,6 +187,6 @@ class Index extends Component
         return view('livewire.approvals.index', [
             'isLead' => auth()->user()->isLead(),
             'today' => PlanScheduler::today(),
-        ])->layout('layouts.app')->title('الموافقات');
+        ])->layout('layouts.app')->title(auth()->user()->isLead() ? 'الكرييتفز' : 'الموافقات');
     }
 }

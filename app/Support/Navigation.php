@@ -32,11 +32,11 @@ class Navigation
             Role::Lead => [
                 ['label' => 'الرئيسية', 'route' => 'dashboard', 'icon' => 'layout-grid'],
                 ['label' => 'العملاء', 'route' => 'clients.index', 'icon' => 'users-round'],
-                ['label' => 'الموافقات', 'route' => 'approvals.index', 'icon' => 'clipboard-check'],
+                ['label' => 'الكرييتفز', 'route' => 'approvals.index', 'icon' => 'clipboard-check'],
                 ['label' => 'الكونتنت', 'route' => 'contents.index', 'icon' => 'notebook-pen'],
                 ['label' => 'الديزاينات', 'route' => 'designs.index', 'icon' => 'images'],
-                ['label' => 'الموظفين', 'route' => 'users.index', 'icon' => 'user-cog'],
                 ['label' => 'المنصات', 'route' => 'platforms.index', 'icon' => 'share-2'],
+                ['label' => 'الموظفين', 'route' => 'users.index', 'icon' => 'user-cog'],
             ],
             Role::Admin => [
                 ['label' => 'العملاء', 'route' => 'clients.index', 'icon' => 'users-round'],
