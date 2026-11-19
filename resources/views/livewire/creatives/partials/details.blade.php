@@ -17,6 +17,19 @@
             @endif
         </dd>
     </div>
+    @if ($creative->status === \App\Enums\CreativeStatus::Published && ($posts = $creative->posts()->with('platform:id,name')->get())->isNotEmpty())
+        <div>
+            <dt class="mb-1 text-xs text-ink-dark">لينكات البوست بعد النشر</dt>
+            <dd class="space-y-1.5 rounded-xl border border-brand-light-active bg-brand-light/40 p-3">
+                @foreach ($posts as $post)
+                    <div class="flex items-center justify-between gap-3">
+                        <span class="shrink-0 font-semibold text-ink">{{ $post->platform?->name }}</span>
+                        <a href="{{ $post->url }}" target="_blank" rel="noopener noreferrer" class="link ltr min-w-0 truncate text-xs" title="{{ $post->url }}">{{ $post->url }}</a>
+                    </div>
+                @endforeach
+            </dd>
+        </div>
+    @endif
     <div x-data="{ copied: false }">
         <dt class="mb-1 flex items-center justify-between text-xs text-ink-dark">
             <span>الكابشن</span>

@@ -67,6 +67,12 @@ class Creative extends Model
         return $this->belongsTo(User::class, 'published_by');
     }
 
+    /** Links of the published post, one per platform (keyed by platform when loaded with keyBy). */
+    public function posts(): HasMany
+    {
+        return $this->hasMany(CreativePost::class);
+    }
+
     public function events(): HasMany
     {
         return $this->hasMany(CreativeEvent::class)->orderByDesc('id');

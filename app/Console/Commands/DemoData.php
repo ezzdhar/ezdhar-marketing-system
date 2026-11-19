@@ -140,7 +140,7 @@ class DemoData extends Command
                     }
                     $c = $creatives->approve($c, $lead);
                     if ($daysAway < 0 && $k % 4 !== 1) {
-                        $creatives->publish($c, $mod); // a few past ones stay approved → late
+                        $creatives->publish($c, $mod, null, $client->platforms()->pluck('platforms.id')->mapWithKeys(fn ($id) => [$id => 'https://example.com/post/'.$c->id.'-'.$id])->all()); // a few past ones stay approved → late
                     }
                 }
 
