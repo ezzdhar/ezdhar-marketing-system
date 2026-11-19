@@ -21,6 +21,8 @@ return Application::configure(basePath: dirname(__DIR__))
             'role' => EnsureRole::class,
             'remind.lead' => RemindLead::class,
         ]);
+        // Hostinger serves the app behind its own proxy (HTTPS terminated there).
+        $middleware->trustProxies(at: '*');
         $middleware->redirectGuestsTo(fn () => route('login'));
         $middleware->redirectUsersTo(fn () => route('home'));
     })

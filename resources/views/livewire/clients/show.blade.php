@@ -1,5 +1,6 @@
 @php($isLead = auth()->user()->isLead())
-<div class="space-y-10">
+{{-- On phones the month plan (calendar / list) comes right after the title: it is what people open this page for. --}}
+<div class="flex flex-col gap-10">
     {{-- Title row --}}
     <div class="flex flex-wrap items-start justify-between gap-4">
         <div class="flex items-center gap-3">
@@ -19,7 +20,7 @@
     </div>
 
     {{-- Client files --}}
-    <section aria-labelledby="files-h">
+    <section aria-labelledby="files-h" class="max-lg:order-2">
         <h2 id="files-h" class="mb-4 text-lg font-bold text-ink">ملفات العميل</h2>
         <div class="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
             @foreach (\App\Models\Client::LINKS as $key => $label)
@@ -58,7 +59,7 @@
     </section>
 
     {{-- Plan, team, pages --}}
-    <section class="grid gap-4 lg:grid-cols-3">
+    <section class="grid gap-4 max-lg:order-2 lg:grid-cols-3">
         <div class="card p-5">
             <div class="mb-4 flex items-center justify-between">
                 <h2 class="text-base font-bold">الخطة الشهرية</h2>
@@ -147,7 +148,7 @@
     </section>
 
     {{-- Month plan --}}
-    <section aria-labelledby="plan-h">
+    <section aria-labelledby="plan-h" class="max-lg:order-1">
         <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
             <div class="flex flex-wrap items-center gap-3">
                 <h2 id="plan-h" class="text-lg font-bold text-ink">خطة الشهر</h2>
@@ -210,6 +211,8 @@
         @endif
     </section>
 
+    {{-- Modals: kept last so they add no gap above the month plan on phones. --}}
+    <div class="max-lg:order-last">
     <livewire:creatives.creative-form :client-id="$client->id" />
 
     @if ($isLead)
@@ -249,4 +252,5 @@
             </div>
         </x-modal>
     @endif
+    </div>
 </div>

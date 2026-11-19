@@ -28,7 +28,7 @@
         @if ($this->brands->isEmpty())
             <x-empty-state icon="briefcase" title="لسه مش متعيّن على أي براند" description="الـ Team Leader هيعيّنك على البراندات اللي هتشتغل عليها، وبعدها تقدر ترفع ديزايناتك هنا." class="mb-6" />
         @else
-            <details class="card mb-6 p-4 sm:p-5" @if($this->brands->count() <= 3) open @endif>
+            <details class="card mb-6 p-4 sm:p-5" @if($this->brands->count() <= 2) open @endif>
                 <summary class="cursor-pointer text-sm font-semibold text-ink">البراندات اللي عليك ({{ $this->brands->count() }}) وملفاتها</summary>
                 <ul class="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                     @foreach ($this->brands as $brand)
