@@ -45,7 +45,10 @@ class EmployeesTest extends TestCase
 
     public function test_lead_creates_another_lead_and_lead_stands_alone(): void
     {
-        $this->actingAs($khloud = User::factory()->lead()->create());
+        $this->actingAs($khloud = User::factory()->lead()->create(['is_owner' => true]));
+
+        // Picking Team Leader warns about full access.
+        Livewire::test(Index::class)->call('create')->call('toggleRole', 'lead')->assertSee('هيبقى عنده كل الصلاحيات');
 
         // Team Leader can't be combined with other roles.
         Livewire::test(Index::class)
@@ -69,11 +72,20 @@ class EmployeesTest extends TestCase
         $this->actingAs($sara->forceFill(['must_change_password' => false]))->get(route('dashboard'))->assertOk();
         $this->assertCount(2, app(\App\Services\Notifier::class)->leads());
 
-        // The last active Team Leader can't be deactivated.
+        // Another Team Leader can't manage Team Leaders, and nobody manages the owner.
+        $omar = User::factory()->lead()->create();
+        $this->actingAs($sara);
+        Livewire::test(Index::class)->call('confirmDeactivate', $omar->id)->assertForbidden();
+        Livewire::test(Index::class)->call('edit', $khloud->id)->assertForbidden();
+        $this->assertTrue($sara->canManage(User::factory()->admin()->create()));
+        $this->assertFalse($sara->canManage($khloud));
+
+        // Only the owner deactivates and deletes Team Leaders.
         $this->actingAs($khloud);
         Livewire::test(Index::class)->call('confirmDeactivate', $sara->id)->assertSet('openWork', [])->call('deactivate');
         $this->assertFalse($sara->fresh()->active);
-        $this->actingAs($sara->fresh());
+        Livewire::test(Index::class)->call('confirmDeleteUser', $sara->id)->call('deleteUser');
+        $this->assertNull(User::find($sara->id));
     }
 
     public function test_employee_can_hold_several_roles_and_a_removed_role_hands_over_its_work(): void

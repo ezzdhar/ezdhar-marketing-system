@@ -1,3 +1,6 @@
+@if (! auth()->user()->canManage($employee))
+    <p class="text-end text-xs text-ink-soft">{{ $employee->isOwner() ? 'صاحب الحساب — محدش يقدر يعدّله أو يمسحه' : 'تيم ليدر — صاحب الحساب بس يقدر يعدّله' }}</p>
+@else
 <div class="flex flex-wrap items-center justify-end gap-1">
     <x-button variant="ghost" size="sm" icon="pencil" wire:click="edit({{ $employee->id }})">تعديل</x-button>
     <x-button variant="ghost" size="sm" icon="key-round" wire:click="openReset({{ $employee->id }})">كلمة المرور</x-button>
@@ -8,3 +11,4 @@
         <x-button variant="ghost" size="sm" icon="trash-2" class="!text-danger-dark hover:!bg-danger-light" wire:click="confirmDeleteUser({{ $employee->id }})">مسح</x-button>
     @endif
 </div>
+@endif

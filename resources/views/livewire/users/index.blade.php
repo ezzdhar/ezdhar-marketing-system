@@ -93,6 +93,12 @@
                     @endforeach
                 </div>
                 <p class="mt-2 text-xs text-ink-soft">الـ Team Leader بيشوف ويعمل كل حاجة، فبيبقى دور لوحده.</p>
+                @if (in_array('lead', $roles, true))
+                    <div class="mt-3 flex gap-3 rounded-xl bg-amber-50 p-4 text-sm text-amber-900" role="alert">
+                        <x-lucide-triangle-alert class="size-5 shrink-0" />
+                        <p><b>خلي بالك:</b> الشخص ده هيبقى عنده كل الصلاحيات على المنصة، ويتحكم في كل حاجة زيك: العملاء والخطط والموافقات والموظفين والمنصات.</p>
+                    </div>
+                @endif
                 @error('roles')<p class="mt-1.5 text-xs text-danger-dark">{{ $message }}</p>@enderror
             </fieldset>
             @if (in_array('designer', $roles, true))

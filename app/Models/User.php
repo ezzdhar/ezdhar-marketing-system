@@ -28,6 +28,7 @@ class User extends Authenticatable
         'specialty',
         'active',
         'must_change_password',
+        'is_owner',
     ];
 
     protected $hidden = [
@@ -41,6 +42,7 @@ class User extends Authenticatable
             'password' => 'hashed',
             'specialty' => Specialty::class,
             'active' => 'boolean',
+            'is_owner' => 'boolean',
             'must_change_password' => 'boolean',
             'last_login_at' => 'datetime',
         ];
@@ -172,6 +174,25 @@ class User extends Authenticatable
     public function isContentCreator(): bool
     {
         return $this->hasRole(Role::ContentCreator);
+    }
+
+    /** The account owner (the first Team Leader). */
+    public function isOwner(): bool
+    {
+        return (bool) $this->is_owner;
+    }
+
+    /**
+     * May this user manage (edit, reset password, deactivate, delete) $other from the employees
+     * page? Nobody manages the owner or themselves there; only the owner manages other Team Leaders.
+     */
+    public function canManage(User $other): bool
+    {
+        if (! $this->isLead() || $other->is($this) || $other->isOwner()) {
+            return false;
+        }
+
+        return ! $other->isLead() || $this->isOwner();
     }
 
     public function isDesigner(): bool

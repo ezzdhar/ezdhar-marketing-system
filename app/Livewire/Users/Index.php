@@ -201,7 +201,7 @@ class Index extends Component
         DB::transaction(function () use ($user, $attrs, $roles, $removed, $workload) {
             foreach ($removed as $role) {
                 if ($workload->hasOpenWork($user, $role)) {
-                    $workload->reassign($user, $this->findEmployee((int) $this->handover[$role->value]), auth()->user(), $role);
+                    $workload->reassign($user, $this->findCandidate((int) $this->handover[$role->value]), auth()->user(), $role);
                 }
                 $workload->removeRole($user, $role);
             }
@@ -273,7 +273,7 @@ class Index extends Component
             return;
         }
 
-        $to = $this->findEmployee($to);
+        $to = $this->findCandidate($to);
         $moved = $workload->reassign($from, $to, auth()->user(), $role);
         $this->loadOpenWork($from->fresh(), $workload);
         $this->dispatch('toast', message: 'اتنقل شغل الـ'.$role->arabicLabel().' لـ '.$to->name.' ('.$moved['clients'].' عميل'.($moved['creatives'] ? '، '.$moved['creatives'].' كرييتف' : '').($moved['designs'] ? '، '.$moved['designs'].' ديزاين' : '').')');
@@ -345,8 +345,20 @@ class Index extends Component
         }
     }
 
-    /** Your own account is managed from /account, never from this screen. */
+    /**
+     * The employee being managed. Your own account is managed from /account, nobody manages the
+     * owner here, and only the owner manages other Team Leaders.
+     */
     private function findEmployee(?int $id): User
+    {
+        $user = User::whereKeyNot(auth()->id())->findOrFail($id);
+        abort_unless(auth()->user()->canManage($user), 403, 'الحساب ده مش من صلاحيتك.');
+
+        return $user;
+    }
+
+    /** Someone who takes over work: any other active employee, without the management check. */
+    private function findCandidate(int $id): User
     {
         return User::whereKeyNot(auth()->id())->findOrFail($id);
     }
