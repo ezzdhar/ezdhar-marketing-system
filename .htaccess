@@ -1,0 +1,20 @@
+# Hostinger: the repository is deployed straight into public_html, so this file sits at the
+# document root. Every request goes into public/, so nothing outside it (.env, vendor,
+# storage, the code) can be served. Not used locally (php artisan serve serves public/).
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+    RewriteRule ^(.*)$ public/$1 [L]
+</IfModule>
+
+Options -Indexes
+
+# Belt and braces: never serve dotfiles such as .env even if rewriting were off.
+<FilesMatch "^\.">
+    <IfModule mod_authz_core.c>
+        Require all denied
+    </IfModule>
+    <IfModule !mod_authz_core.c>
+        Order allow,deny
+        Deny from all
+    </IfModule>
+</FilesMatch>
