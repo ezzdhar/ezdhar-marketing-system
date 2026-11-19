@@ -199,6 +199,58 @@ class ClientsTest extends TestCase
         $this->get(route('clients.show', $client))->assertForbidden();
     }
 
+    public function test_lead_deletes_an_archived_client_after_typing_its_name(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $client = $this->makeClient([$admin]);
+        app(PlanScheduler::class)->ensureMonth($client, CarbonImmutable::parse('2026-11-01'));
+        $slot = $client->slots()->first();
+        $creative = app(\App\Services\CreativeWorkflow::class)->create($client, $admin, ['title' => 'بوست'], $slot);
+        UserNotification::create(['user_id' => $this->lead->id, 'type' => 'x', 'title' => 'x', 'url' => route('clients.show', ['client' => $client->id, 'creative' => $creative->id])]);
+
+        $this->actingAs($this->lead);
+
+        // Not archived → refused.
+        Livewire::test(Show::class, ['client' => $client])->set('deleteConfirm', $client->name)->call('deleteClient')->assertForbidden();
+
+        $client->update(['archived_at' => now()]);
+        Livewire::test(Show::class, ['client' => $client])
+            ->set('deleteConfirm', 'غلط')
+            ->call('deleteClient')
+            ->assertHasErrors('deleteConfirm')
+            ->set('deleteConfirm', $client->name)
+            ->call('deleteClient')
+            ->assertRedirect(route('clients.index', ['archived' => 1]));
+
+        $this->assertDatabaseMissing('clients', ['id' => $client->id]);
+        $this->assertDatabaseMissing('creatives', ['id' => $creative->id]);
+        $this->assertSame(0, \App\Models\Slot::count());
+        $this->assertSame(0, UserNotification::count());
+        $this->assertTrue($admin->fresh()->exists);
+
+        // Only the Lead.
+        $other = $this->makeClient([$admin]);
+        $other->update(['archived_at' => now()]);
+        $this->actingAs($admin);
+        $this->get(route('clients.show', $other))->assertForbidden();
+    }
+
+    public function test_progress_of_many_clients_uses_a_fixed_number_of_queries(): void
+    {
+        $clients = collect(range(1, 8))->map(fn () => $this->makeClient());
+        $progress = app(\App\Services\ClientProgress::class);
+        $loaded = Client::with('plans')->get();
+        $progress->forClients($loaded); // first call creates the slots
+
+        \Illuminate\Support\Facades\DB::enableQueryLog();
+        $all = $progress->forClients(Client::with('plans')->get());
+        $queries = count(\Illuminate\Support\Facades\DB::getQueryLog());
+
+        $this->assertLessThanOrEqual(8, $queries);
+        $this->assertSame(10, $all[$clients[0]->id]['planned']);
+        $this->assertSame($progress->forMonth($clients[3]->fresh('plans')), $all[$clients[3]->id]);
+    }
+
     public function test_month_end_reminder_reaches_lead_once(): void
     {
         $this->makeClient();

@@ -55,6 +55,11 @@ class Show extends Component
 
     public bool $showArchive = false;
 
+    // Delete (Lead, archived clients only)
+    public bool $showDelete = false;
+
+    public string $deleteConfirm = '';
+
     /** Designers work from the designs bank only (Livewire actions bypass route middleware). */
     public function boot(): void
     {
@@ -344,6 +349,36 @@ class Show extends Component
         $this->showArchive = false;
         unset($this->client);
         $this->dispatch('toast', message: $client->isArchived() ? 'تم أرشفة العميل' : 'تم إرجاع العميل');
+    }
+
+    /**
+     * Permanently delete an archived client with everything it has: plans, slots, creatives,
+     * designs, their history, and the notifications that link to it. The Lead types the
+     * client's name to confirm.
+     */
+    public function deleteClient()
+    {
+        $this->authorizeLead();
+        $client = $this->client;
+        abort_unless($client->isArchived(), 403);
+
+        if (trim($this->deleteConfirm) !== trim($client->name)) {
+            $this->addError('deleteConfirm', 'اكتب اسم العميل زي ما هو بالظبط عشان تأكد المسح.');
+
+            return null;
+        }
+
+        DB::transaction(function () use ($client) {
+            \App\Models\UserNotification::where('url', 'like', '%/clients/'.$client->id)
+                ->orWhere('url', 'like', '%/clients/'.$client->id.'?%')
+                ->orWhere('url', 'like', '%/clients/'.$client->id.'/%')
+                ->delete();
+            $client->delete(); // plans, slots, creatives, designs and their history cascade
+        });
+
+        session()->flash('toast', 'اتمسح العميل '.$client->name.' نهائيًا');
+
+        return $this->redirectRoute('clients.index', ['archived' => 1], navigate: true);
     }
 
     private function authorizeLead(): void

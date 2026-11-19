@@ -1,7 +1,7 @@
 <div class="grid min-h-dvh lg:grid-cols-[1fr_46%]">
     <section class="flex items-center justify-center px-6 py-12 sm:px-12">
         <div class="w-full max-w-[33rem]">
-            <img src="{{ asset('images/logo.svg') }}" alt="ازدهار" class="mb-10 h-12 w-auto">
+            <img src="{{ asset('images/logo.png') }}" alt="ازدهار" class="mb-10 h-12 w-auto">
 
             <h1 class="mb-2 text-2xl font-bold text-ink lg:hidden">مرحبا بعودتك</h1>
             <p class="mb-8 text-sm text-ink-soft lg:hidden">سجّل دخولك للوصول إلى حسابك ومتابعة أعمالك.</p>

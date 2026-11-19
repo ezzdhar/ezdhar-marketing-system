@@ -1,5 +1,6 @@
 <div>
     <x-modal wire:model="show" :title="$clientId ? 'تعديل العميل' : 'عميل جديد'" maxWidth="max-w-3xl">
+        @if ($show)
         <form wire:submit="save" class="space-y-7" novalidate>
             <div class="grid gap-7 sm:grid-cols-2">
                 <x-input label="اسم العميل" wire:model="name" />
@@ -62,5 +63,6 @@
                 <x-button variant="neutral" x-on:click="open = false">إلغاء</x-button>
             </div>
         </form>
+        @endif
     </x-modal>
 </div>

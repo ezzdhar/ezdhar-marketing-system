@@ -15,6 +15,9 @@
             <div class="flex flex-wrap gap-2">
                 <x-button variant="secondary" icon="pencil" wire:click="$dispatch('open-client-form', { id: {{ $client->id }} })">تعديل العميل</x-button>
                 <x-button variant="neutral" :icon="$client->isArchived() ? 'archive-restore' : 'archive'" wire:click="$set('showArchive', true)">{{ $client->isArchived() ? 'إرجاع من الأرشيف' : 'أرشفة' }}</x-button>
+                @if ($client->isArchived())
+                    <x-button variant="danger-outline" icon="trash-2" wire:click="$set('showDelete', true)">مسح نهائي</x-button>
+                @endif
             </div>
         @endif
     </div>
@@ -235,6 +238,21 @@
                 </div>
             </form>
         </x-modal>
+
+        @if ($client->isArchived())
+            <x-modal wire:model="showDelete" title="مسح العميل نهائيًا" maxWidth="max-w-lg">
+                <form wire:submit="deleteClient" class="space-y-6" novalidate>
+                    <div class="rounded-xl bg-danger-light p-4 text-sm leading-relaxed text-danger-darker">
+                        هيتمسح <b>{{ $client->name }}</b> وكل حاجة بتاعته: الخطة، الكرييتفس، الديزاينات، السجل والإشعارات. <b>المسح ده مينفعش يرجع.</b>
+                    </div>
+                    <x-input label="اكتب اسم العميل للتأكيد" wire:model="deleteConfirm" autocomplete="off" :placeholder="$client->name" />
+                    <div class="flex gap-3">
+                        <x-button type="submit" variant="danger" icon="trash-2" loading="deleteClient">مسح نهائي</x-button>
+                        <x-button variant="neutral" x-on:click="open = false">إلغاء</x-button>
+                    </div>
+                </form>
+            </x-modal>
+        @endif
 
         <x-modal wire:model="showArchive" :title="$client->isArchived() ? 'إرجاع العميل' : 'أرشفة العميل'" maxWidth="max-w-lg">
             <div class="space-y-6">
