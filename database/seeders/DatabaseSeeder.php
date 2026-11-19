@@ -23,6 +23,7 @@ class DatabaseSeeder extends Seeder
                 'role' => Role::Lead,
                 'active' => true,
                 'must_change_password' => true,
+                'is_owner' => true,
             ],
         );
 
