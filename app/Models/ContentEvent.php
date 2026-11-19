@@ -19,6 +19,9 @@ class ContentEvent extends Model
         'unclaimed' => 'ساب الديزاين',
         'designed' => 'رفع الديزاين',
         'reassigned' => 'نقل الكونتنت',
+        'requested' => 'طلب الكونتنت',
+        'assigned' => 'غيّر الديزاينر',
+        'moved' => 'غيّر اليوم',
     ];
 
     protected $fillable = ['content_id', 'user_id', 'type', 'note'];

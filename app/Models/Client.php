@@ -46,11 +46,6 @@ class Client extends Model
         return $this->members()->wherePivot('role', $role->value);
     }
 
-    public function admins(): BelongsToMany
-    {
-        return $this->membersAs(Role::Admin);
-    }
-
     public function moderators(): BelongsToMany
     {
         return $this->membersAs(Role::Moderator);
@@ -128,12 +123,6 @@ class Client extends Model
     public function creatives(): HasMany
     {
         return $this->hasMany(Creative::class)->orderBy('date')->orderBy('id');
-    }
-
-    /** Admins assigned to this client may create and edit its creatives. */
-    public function hasAdmin(User $user): bool
-    {
-        return $this->hasMember($user, Role::Admin);
     }
 
     public function isArchived(): bool

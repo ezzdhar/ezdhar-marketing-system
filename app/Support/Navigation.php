@@ -38,11 +38,6 @@ class Navigation
                 ['label' => 'المنصات', 'route' => 'platforms.index', 'icon' => 'share-2'],
                 ['label' => 'الموظفين', 'route' => 'users.index', 'icon' => 'user-cog'],
             ],
-            Role::Admin => [
-                ['label' => 'العملاء', 'route' => 'clients.index', 'icon' => 'users-round'],
-                ['label' => 'الموافقات', 'route' => 'approvals.index', 'icon' => 'clipboard-check'],
-                ['label' => 'الديزاينات', 'route' => 'designs.index', 'icon' => 'images'],
-            ],
             Role::ContentCreator => [
                 ['label' => 'الكونتنت', 'route' => 'contents.index', 'icon' => 'notebook-pen'],
             ],

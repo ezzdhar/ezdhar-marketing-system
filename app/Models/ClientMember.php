@@ -21,7 +21,7 @@ class ClientMember extends Pivot
             if (empty($member->role)) {
                 $user = User::find($member->user_id);
                 $role = collect($user?->roleList() ?? [])->first(fn (Role $r) => in_array($r, Role::clientRoles(), true));
-                $member->role = ($role ?? Role::Admin)->value;
+                $member->role = ($role ?? Role::Moderator)->value;
             }
         });
     }

@@ -25,7 +25,7 @@ class LaunchTest extends TestCase
 
         $this->artisan('app:demo')->assertSuccessful();
         $this->assertSame(3, Client::where('name', 'like', DemoData::PREFIX.'%')->count());
-        $this->assertSame(5, User::where('email', 'like', '%'.DemoData::DOMAIN)->count());
+        $this->assertSame(4, User::where('email', 'like', '%'.DemoData::DOMAIN)->count());
         $this->assertGreaterThan(0, Creative::count());
 
         // Not twice.

@@ -14,10 +14,12 @@ use App\Services\PlanScheduler;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Livewire\Livewire;
+use Tests\Feature\Concerns\MakesDays;
 use Tests\TestCase;
 
 class ClientsTest extends TestCase
 {
+    use MakesDays;
     use RefreshDatabase;
 
     private User $lead;
@@ -43,7 +45,7 @@ class ClientsTest extends TestCase
 
     public function test_lead_creates_client_with_plan_team_and_platforms(): void
     {
-        $admin = User::factory()->admin()->create();
+        $writer = User::factory()->contentCreator()->create();
         $mod = User::factory()->moderator()->create();
         $this->actingAs($this->lead);
 
@@ -54,7 +56,7 @@ class ClientsTest extends TestCase
             ->set('brief_link', 'https://drive.google.com/x')
             ->set('monthly_count', 12)
             ->set('platformIds', Platform::limit(3)->pluck('id')->all())
-            ->set('adminIds', [$admin->id])->set('moderatorIds', [$mod->id])
+            ->set('contentCreatorIds', [$writer->id])->set('moderatorIds', [$mod->id])
             ->call('save')
             ->assertHasNoErrors()
             ->assertDispatched('client-saved');
@@ -93,13 +95,13 @@ class ClientsTest extends TestCase
 
     public function test_only_lead_can_use_client_form(): void
     {
-        $this->actingAs(User::factory()->admin()->create());
+        $this->actingAs(User::factory()->moderator()->create());
         Livewire::test(ClientForm::class)->assertForbidden();
     }
 
     public function test_team_members_see_only_their_active_clients(): void
     {
-        $admin = User::factory()->admin()->create();
+        $admin = User::factory()->moderator()->create();
         $mine = $this->makeClient([$admin]);
         $other = $this->makeClient();
         $archived = $this->makeClient([$admin]);
@@ -129,7 +131,7 @@ class ClientsTest extends TestCase
 
     public function test_only_lead_edits_links_and_plan(): void
     {
-        $admin = User::factory()->admin()->create();
+        $admin = User::factory()->moderator()->create();
         $client = $this->makeClient([$admin]);
 
         $this->actingAs($admin);
@@ -175,20 +177,9 @@ class ClientsTest extends TestCase
         $this->assertSame(1, UserNotification::where('user_id', $this->lead->id)->where('type', 'pages_ready')->count());
     }
 
-    public function test_admin_cannot_manage_pages(): void
-    {
-        $admin = User::factory()->admin()->create();
-        $client = $this->makeClient([$admin]);
-        $this->actingAs($admin);
-
-        Livewire::test(Show::class, ['client' => $client])
-            ->call('savePage', $client->platforms->first()->id, true)
-            ->assertForbidden();
-    }
-
     public function test_archive_hides_client_from_team(): void
     {
-        $admin = User::factory()->admin()->create();
+        $admin = User::factory()->moderator()->create();
         $client = $this->makeClient([$admin]);
 
         $this->actingAs($this->lead);
@@ -201,11 +192,11 @@ class ClientsTest extends TestCase
 
     public function test_lead_deletes_an_archived_client_after_typing_its_name(): void
     {
-        $admin = User::factory()->admin()->create();
+        $admin = User::factory()->moderator()->create();
         $client = $this->makeClient([$admin]);
         app(PlanScheduler::class)->ensureMonth($client, CarbonImmutable::parse('2026-11-01'));
         $slot = $client->slots()->first();
-        $creative = app(\App\Services\CreativeWorkflow::class)->create($client, $admin, ['title' => 'بوست'], $slot);
+        $creative = $this->finalLook($client, $slot);
         UserNotification::create(['user_id' => $this->lead->id, 'type' => 'x', 'title' => 'x', 'url' => route('clients.show', ['client' => $client->id, 'creative' => $creative->id])]);
 
         $this->actingAs($this->lead);
@@ -267,9 +258,9 @@ class ClientsTest extends TestCase
         $this->assertSame(0, UserNotification::count());
     }
 
-    public function test_sole_admin_cannot_be_deactivated_until_replaced(): void
+    public function test_sole_moderator_cannot_be_deactivated_until_replaced(): void
     {
-        $admin = User::factory()->admin()->create();
+        $admin = User::factory()->moderator()->create();
         $client = $this->makeClient([$admin]);
         $this->actingAs($this->lead);
 
@@ -279,7 +270,7 @@ class ClientsTest extends TestCase
             ->call('deactivate');
         $this->assertTrue($admin->fresh()->active);
 
-        $client->members()->attach(User::factory()->admin()->create());
+        $client->members()->attach(User::factory()->moderator()->create());
 
         Livewire::test(UsersIndex::class)->call('confirmDeactivate', $admin->id)->call('deactivate');
         $this->assertFalse($admin->fresh()->active);

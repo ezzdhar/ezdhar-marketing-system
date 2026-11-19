@@ -21,7 +21,7 @@ class PlatformsTest extends TestCase
 
     public function test_only_lead_can_manage_platforms(): void
     {
-        $this->actingAs(User::factory()->admin()->create())->get('/platforms')->assertForbidden();
+        $this->actingAs(User::factory()->moderator()->create())->get('/platforms')->assertForbidden();
     }
 
     public function test_add_rename_toggle_and_reorder(): void

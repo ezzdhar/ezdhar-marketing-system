@@ -43,7 +43,6 @@ class ClientForm extends Component
     public array $platformIds = [];
 
     /** @var list<int> */
-    public array $adminIds = [];
 
     /** @var list<int> */
     public array $moderatorIds = [];
@@ -73,7 +72,6 @@ class ClientForm extends Component
             }
             $this->platformIds = $client->platforms->pluck('id')->all();
             $as = fn (Role $r) => $client->members->filter(fn ($m) => $m->pivot->role === $r->value)->pluck('id')->values()->all();
-            $this->adminIds = $as(Role::Admin);
             $this->moderatorIds = $as(Role::Moderator);
             $this->designerIds = $as(Role::Designer);
             $this->contentCreatorIds = $as(Role::ContentCreator);
@@ -90,12 +88,6 @@ class ClientForm extends Component
         return Platform::ordered()
             ->where(fn ($q) => $q->where('active', true)->orWhereIn('id', $this->platformIds))
             ->get();
-    }
-
-    #[Computed]
-    public function admins()
-    {
-        return User::withRole(Role::Admin)->where(fn ($q) => $q->where('active', true)->orWhereIn('id', $this->adminIds))->orderBy('name')->get();
     }
 
     #[Computed]
@@ -118,7 +110,7 @@ class ClientForm extends Component
 
     public function toggle(string $list, int $id): void
     {
-        abort_unless(in_array($list, ['platformIds', 'adminIds', 'moderatorIds', 'designerIds', 'contentCreatorIds'], true), 400);
+        abort_unless(in_array($list, ['platformIds', 'moderatorIds', 'designerIds', 'contentCreatorIds'], true), 400);
         $this->{$list} = in_array($id, $this->{$list}, true)
             ? array_values(array_diff($this->{$list}, [$id]))
             : [...$this->{$list}, $id];
@@ -137,8 +129,6 @@ class ClientForm extends Component
             'default_tov' => ['nullable', 'string', 'max:2000'],
             'platformIds' => ['required', 'array', 'min:1'],
             'platformIds.*' => ['integer', Rule::exists('platforms', 'id')],
-            'adminIds' => ['array'],
-            'adminIds.*' => ['integer', Rule::exists('user_roles', 'user_id')->where('role', Role::Admin->value)],
             'moderatorIds' => ['array'],
             'moderatorIds.*' => ['integer', Rule::exists('user_roles', 'user_id')->where('role', Role::Moderator->value)],
             'contentCreatorIds' => ['array'],
@@ -201,7 +191,6 @@ class ClientForm extends Component
 
             $client->platforms()->sync($this->platformIds);
             $client->syncTeam([
-                Role::Admin->value => $this->adminIds,
                 Role::Moderator->value => $this->moderatorIds,
                 Role::Designer->value => $this->designerIds,
                 Role::ContentCreator->value => $this->contentCreatorIds,

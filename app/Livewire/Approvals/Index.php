@@ -15,19 +15,16 @@ use Livewire\Attributes\Url;
 use Livewire\Component;
 
 /**
- * Lead: the approvals inbox. Reviews one creative at a time (design, caption, TOV, history),
- * approves or asks for edits with a reason, and moves on to the next one.
- * Admin: where their clients' creatives stand — sent back for edits, waiting, approved.
+ * Lead: the creatives. The final look of each day's creative (content + design), one at a
+ * time: approve (it goes to the Moderators) or send it back to the writer or the Designer,
+ * then the next one. Also what was sent back and what waits to be published.
  */
 class Index extends Component
 {
     use ReviewsCreatives;
 
     /** Tabs per role, in display order. The first is the default. */
-    private const TABS = [
-        'lead' => ['awaiting' => 'مستني موافقتك', 'needs_edits' => 'رجع للتعديل', 'approved' => 'اتوافق عليه'],
-        'admin' => ['needs_edits' => 'محتاج تعديل', 'awaiting' => 'مستني الموافقة', 'approved' => 'اتوافق عليه'],
-    ];
+    private const TABS = ['awaiting' => 'البصة الأخيرة', 'needs_edits' => 'رجع للتعديل', 'approved' => 'مستني النشر'];
 
     private const STATUS_OF = ['awaiting' => S::AwaitingApproval, 'needs_edits' => S::NeedsEdits, 'approved' => S::Approved];
 
@@ -44,8 +41,7 @@ class Index extends Component
 
     public function boot(): void
     {
-        $user = auth()->user();
-        abort_unless($user && ($user->isLead() || $user->isAdmin()), 403);
+        abort_unless(auth()->user()?->isLead(), 403);
     }
 
     public function mount(): void
@@ -62,7 +58,7 @@ class Index extends Component
     /** @return array<string, string> */
     public function tabs(): array
     {
-        return self::TABS[auth()->user()->isLead() ? 'lead' : 'admin'];
+        return self::TABS;
     }
 
     public function setTab(string $tab): void
@@ -90,12 +86,13 @@ class Index extends Component
     {
         $user = auth()->user();
 
-        return $user->isLead() ? $query->visibleTo($user) : $query->assignedTo($user, \App\Enums\Role::Admin);
+        return $query->visibleTo($user);
     }
 
     private function forTab(string $tab): Builder
     {
-        $query = $this->scoped()->where('status', self::STATUS_OF[$tab]->value);
+        $statuses = $tab === 'awaiting' ? [S::AwaitingApproval->value, S::Draft->value] : [self::STATUS_OF[$tab]->value];
+        $query = $this->scoped()->whereIn('status', $statuses);
 
         // Approved ones stay here until published; older approved days are the Moderators' late queue.
         return $query->orderBy('date')->orderBy('submitted_at')->orderBy('id');
@@ -104,18 +101,14 @@ class Index extends Component
     #[Computed]
     public function items(): Collection
     {
-        return $this->forTab($this->tab)->with(['client:id,name', 'admin:id,name', 'slot:id'])->limit(200)->get();
+        return $this->forTab($this->tab)->with(['client:id,name', 'content.writer:id,name', 'content.designer:id,name', 'slot:id'])->limit(200)->get();
     }
 
     /** @return array<string, int> */
     #[Computed]
     public function counts(): array
     {
-        $rows = $this->scoped()
-            ->whereIn('status', array_map(fn ($s) => $s->value, self::STATUS_OF))
-            ->selectRaw('status, count(*) as n')->groupBy('status')->pluck('n', 'status');
-
-        return array_map(fn (S $s) => (int) ($rows[$s->value] ?? 0), self::STATUS_OF);
+        return collect(self::TABS)->map(fn ($label, $tab) => $this->forTab($tab)->count())->all();
     }
 
     /** @return Collection<int, string> id => name */
@@ -131,7 +124,7 @@ class Index extends Component
     public function reviewing(): ?Creative
     {
         return $this->reviewingId
-            ? Creative::with(['client:id,name', 'admin:id,name', 'events.user:id,name'])->find($this->reviewingId)
+            ? Creative::with(['client:id,name', 'content.writer:id,name', 'content.designer:id,name', 'design.designer:id,name', 'events.user:id,name'])->find($this->reviewingId)
             : null;
     }
 
@@ -161,7 +154,7 @@ class Index extends Component
     protected function afterReview(Creative $creative, string $decision): void
     {
         unset($this->items, $this->counts);
-        $message = $decision === 'approved' ? 'اتوافق عليه وراح لقايمة النشر' : 'اتبعت طلب التعديل للأدمن';
+        $message = $decision === 'approved' ? 'اتوافق عليه وراح لقايمة النشر' : 'رجع للتعديل';
 
         $next = $this->forTab('awaiting')->whereKeyNot($creative->id)->first();
         if ($next && $this->showReview) {
@@ -187,6 +180,6 @@ class Index extends Component
         return view('livewire.approvals.index', [
             'isLead' => auth()->user()->isLead(),
             'today' => PlanScheduler::today(),
-        ])->layout('layouts.app')->title(auth()->user()->isLead() ? 'الكرييتفز' : 'الموافقات');
+        ])->layout('layouts.app')->title('الكرييتفز');
     }
 }

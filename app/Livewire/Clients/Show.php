@@ -4,14 +4,17 @@ namespace App\Livewire\Clients;
 
 use App\Enums\CreativeStatus;
 use App\Models\Client;
-use App\Models\Creative;
+use App\Models\Content;
 use App\Models\Slot;
 use App\Services\ClientProgress;
-use App\Services\CreativeWorkflow;
+use App\Services\ContentWorkflow;
+use App\Services\MonthBoard;
 use App\Services\Notifier;
 use App\Services\PlanScheduler;
 use Carbon\CarbonImmutable;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Locked;
 use Livewire\Attributes\On;
@@ -55,6 +58,38 @@ class Show extends Component
 
     public bool $showArchive = false;
 
+    // Day item (Lead)
+    public bool $showItem = false;
+
+    #[Locked]
+    public ?int $itemId = null;
+
+    public int|string $itemDesignerId = '';
+
+    public bool $moving = false;
+
+    public string $moveTarget = '';
+
+    public string $moveDate = '';
+
+    // Request a content (Lead)
+    public bool $showRequest = false;
+
+    #[Locked]
+    public ?int $requestSlotId = null;
+
+    public string $requestDate = '';
+
+    public string $requestTitle = '';
+
+    public string $requestBrief = '';
+
+    public string $requestType = 'graphic';
+
+    public int|string $requestWriterId = '';
+
+    public int|string $requestDesignerId = '';
+
     // Delete (Lead, archived clients only)
     public bool $showDelete = false;
 
@@ -63,7 +98,7 @@ class Show extends Component
     /** Designers work from the designs bank only (Livewire actions bypass route middleware). */
     public function boot(): void
     {
-        abort_unless(auth()->user()?->hasRole('lead', 'admin', 'moderator'), 403);
+        abort_unless(auth()->user()?->hasRole('lead', 'moderator'), 403);
     }
 
     public function mount(Client $client): void
@@ -83,7 +118,7 @@ class Show extends Component
     #[On('creative-saved')]
     public function refreshCreatives(): void
     {
-        unset($this->calendar, $this->progress, $this->rows);
+        unset($this->calendar, $this->progress, $this->rows, $this->item);
     }
 
     #[On('client-saved')]
@@ -147,37 +182,26 @@ class Show extends Component
     #[Computed]
     public function calendar(): array
     {
-        $month = $this->monthDate();
-        app(PlanScheduler::class)->ensureMonth($this->client, $month);
-
-        $slots = Slot::where('client_id', $this->clientId)->where('month', $month->toDateString())
-            ->with('creative.admin')->orderBy('date')->get()->keyBy(fn ($s) => $s->date->toDateString());
-        $extras = Creative::where('client_id', $this->clientId)->whereNull('slot_id')->forMonth($month)
-            ->with('admin')->orderBy('id')->get()->groupBy(fn ($c) => $c->date->toDateString());
-
-        // Week starts on Saturday: pad the grid to whole weeks on both ends.
-        $last = $month->endOfMonth()->startOfDay();
-        $from = $month->subDays(($month->dayOfWeek - CarbonImmutable::SATURDAY + 7) % 7);
-        $to = $last->addDays(6 - ($last->dayOfWeek - CarbonImmutable::SATURDAY + 7) % 7);
-
-        $weeks = [];
-        $days = [];
-        for ($day = $from; $day->lte($to); $day = $day->addDay()) {
-            $key = $day->toDateString();
-            $cell = [
-                'date' => $day,
-                'inMonth' => $day->month === $month->month,
-                'slot' => $slots->get($key),
-                'extras' => $extras->get($key, collect()),
-            ];
-            $weeks[intdiv((int) round($from->diffInDays($day)), 7)][] = $cell;
-            if ($cell['inMonth'] && ($cell['slot'] || $cell['extras']->isNotEmpty())) {
-                $days[] = $cell;
-            }
-        }
-
-        return ['weeks' => $weeks, 'slots' => $slots->values(), 'days' => $days];
+        return app(MonthBoard::class)->forClient($this->client, $this->monthDate());
     }
+
+    /** List view filters: stage groups of a day's content. */
+    public const LIST_FILTERS = [
+        '' => 'الكل',
+        'empty' => 'فاضي',
+        'late' => 'متأخر',
+        'writing' => 'في الكونتنت',
+        'design' => 'في الديزاين',
+        'final_look' => 'البصة الأخيرة',
+        'to_publish' => 'جاهز للنشر',
+        'published' => 'اتنشر',
+    ];
+
+    private const STAGE_GROUPS = [
+        'requested' => 'writing', 'awaiting_approval' => 'writing', 'needs_edits' => 'writing',
+        'unassigned' => 'design', 'in_design' => 'design', 'design_review' => 'design', 'design_edits' => 'design',
+        'final_look' => 'final_look', 'to_publish' => 'to_publish', 'published' => 'published',
+    ];
 
     /** List view: every plan day and extra of the month, in date order. */
     #[Computed]
@@ -186,18 +210,33 @@ class Show extends Component
         $rows = [];
         foreach ($this->calendar['days'] as $cell) {
             if ($cell['slot']) {
-                $rows[] = ['date' => $cell['date'], 'slot' => $cell['slot'], 'creative' => $cell['slot']->creative];
+                $rows[] = ['date' => $cell['date'], 'slot' => $cell['slot'], 'content' => $cell['slot']->content, 'creative' => $cell['slot']->content ? null : $cell['slot']->creative];
             }
-            foreach ($cell['extras'] as $extra) {
-                $rows[] = ['date' => $cell['date'], 'slot' => null, 'creative' => $extra];
+            foreach ($cell['contents'] as $content) {
+                $rows[] = ['date' => $cell['date'], 'slot' => null, 'content' => $content, 'creative' => null];
+            }
+            foreach ($cell['legacy'] as $extra) {
+                $rows[] = ['date' => $cell['date'], 'slot' => null, 'content' => null, 'creative' => $extra];
             }
         }
 
-        return array_values(array_filter($rows, fn ($r) => match ($this->listStatus) {
-            '' => true,
-            'empty' => $r['creative'] === null,
-            'late' => $r['creative'] ? $r['creative']->isLate() : $r['date']->lt(PlanScheduler::today()),
-            default => $r['creative']?->status->value === $this->listStatus,
+        $today = PlanScheduler::today();
+
+        return array_values(array_filter($rows, function ($r) use ($today) {
+            $empty = $r['content'] === null && $r['creative'] === null;
+            $group = $r['content'] ? self::STAGE_GROUPS[$r['content']->stage()] : match ($r['creative']?->status) {
+                CreativeStatus::Published => 'published',
+                CreativeStatus::Approved => 'to_publish',
+                null => null,
+                default => 'final_look',
+            };
+
+            return match ($this->listStatus) {
+                '' => true,
+                'empty' => $empty,
+                'late' => $group !== 'published' && $r['date']->lt($today),
+                default => $group === $this->listStatus,
+            };
         }));
     }
 
@@ -208,9 +247,220 @@ class Show extends Component
 
     public function setListStatus(string $status): void
     {
-        $allowed = ['', 'empty', 'late', ...array_map(fn ($c) => $c->value, CreativeStatus::cases())];
-        $this->listStatus = in_array($status, $allowed, true) ? $status : '';
+        $this->listStatus = array_key_exists($status, self::LIST_FILTERS) ? $status : '';
         unset($this->rows);
+    }
+
+    // ---- Day items (Lead; Moderators open creatives) ----------------------------
+
+    public function canPlan(): bool
+    {
+        return auth()->user()->isLead() && ! $this->client->isArchived();
+    }
+
+    /** Moderators only open what is theirs: creatives ready to publish or published. */
+    public function itemClickable(Content $content): bool
+    {
+        return auth()->user()->isLead() || in_array($content->stage(), ['to_publish', 'published'], true);
+    }
+
+    #[Computed]
+    public function item(): ?Content
+    {
+        return $this->itemId
+            ? Content::where('client_id', $this->clientId)->with(['writer:id,name', 'designer:id,name', 'requester:id,name', 'design', 'creative', 'slot', 'events.user:id,name'])->find($this->itemId)
+            : null;
+    }
+
+    public function openContent(int $id): void
+    {
+        $content = Content::where('client_id', $this->clientId)->with('creative')->find($id);
+        if (! $content) {
+            $this->dispatch('toast', message: 'الكونتنت ده مش موجود. يمكن اتمسح.', type: 'error');
+
+            return;
+        }
+        if (! auth()->user()->isLead()) {
+            abort_unless($this->itemClickable($content), 403);
+            $this->dispatch('open-creative', id: $content->creative->id);
+
+            return;
+        }
+
+        $this->resetValidation();
+        $this->reset('moving', 'moveTarget', 'moveDate');
+        $this->itemId = $content->id;
+        $this->itemDesignerId = $content->designer_id ?? '';
+        unset($this->item);
+        $this->showItem = true;
+    }
+
+    /** The Lead opens the creative modal from a day item. */
+    public function openItemCreative(): void
+    {
+        abort_unless($this->item?->creative, 404);
+        $this->showItem = false;
+        $this->dispatch('open-creative', id: $this->item->creative->id);
+    }
+
+    /** Older data: content and design approved before creatives were made automatically. */
+    public function makeItemCreative(\App\Services\CreativeWorkflow $workflow): void
+    {
+        $item = $this->item;
+        abort_unless(auth()->user()->isLead() && $item && ! $item->creative && $item->design?->status === \App\Enums\DesignStatus::Approved && $item->status === \App\Enums\ContentStatus::Approved, 403);
+        $creative = $workflow->fromContent($item, $item->design, auth()->user());
+        $this->showItem = false;
+        unset($this->item, $this->calendar, $this->rows, $this->progress);
+        $this->dispatch('open-creative', id: $creative->id);
+    }
+
+    public function itemDesigners(): Collection
+    {
+        return $this->item ? app(ContentWorkflow::class)->designersFor($this->client, $this->item->type) : collect();
+    }
+
+    public function saveItemDesigner(ContentWorkflow $workflow): void
+    {
+        abort_unless(auth()->user()->isLead() && $this->item, 403);
+        $workflow->assignDesigner($this->item, auth()->user(), (int) $this->itemDesignerId);
+        unset($this->item, $this->calendar, $this->rows);
+        $this->dispatch('toast', message: 'اتغير الديزاينر');
+    }
+
+    public function cancelItemRequest(ContentWorkflow $workflow): void
+    {
+        abort_unless(auth()->user()->isLead() && $this->item, 403);
+        $workflow->delete($this->item, auth()->user());
+        $this->showItem = false;
+        $this->itemId = null;
+        unset($this->calendar, $this->rows, $this->progress);
+        $this->dispatch('toast', message: 'اتلغى الطلب');
+    }
+
+    /** Plan days of the item's month (and the next), to move it to or swap with. */
+    public function moveOptions(): array
+    {
+        $item = $this->item;
+        if (! $item) {
+            return [];
+        }
+        $scheduler = app(PlanScheduler::class);
+        $from = $item->date->startOfMonth()->max(PlanScheduler::currentMonth());
+        $options = [];
+        foreach ([$from, $from->addMonth()] as $month) {
+            $scheduler->ensureMonth($this->client, $month);
+            $slots = Slot::where('client_id', $this->clientId)->where('month', $month->toDateString())
+                ->where('date', '>=', PlanScheduler::today()->toDateString())
+                ->with(['content:id,slot_id,title', 'creative:id,slot_id,content_id,status'])->orderBy('date')->get();
+            foreach ($slots as $slot) {
+                if ($slot->id === $item->slot_id) {
+                    continue;
+                }
+                $locked = $slot->creative && ($slot->creative->content_id === null || $slot->creative->status === CreativeStatus::Published);
+                $options[] = [
+                    'value' => 'slot:'.$slot->id,
+                    'label' => $slot->date->translatedFormat('l j F').' — '.($slot->content ? 'بدّل مع "'.Str::limit($slot->content->title, 40).'"' : 'فاضي'),
+                    'disabled' => $locked,
+                ];
+            }
+        }
+
+        return $options;
+    }
+
+    public function moveItem(ContentWorkflow $workflow): void
+    {
+        abort_unless(auth()->user()->isLead() && $this->item, 403);
+        $slot = null;
+        $date = null;
+        if (str_starts_with($this->moveTarget, 'slot:')) {
+            $slot = Slot::where('client_id', $this->clientId)->findOrFail((int) substr($this->moveTarget, 5));
+        } elseif ($this->moveTarget === 'extra') {
+            $date = MonthBoard::parseDay($this->moveDate);
+            if (! $date || $date->lt(PlanScheduler::today())) {
+                $this->addError('moveDate', 'اختار يوم من النهارده أو بعده.');
+
+                return;
+            }
+        } else {
+            $this->addError('moveTarget', 'اختار اليوم.');
+
+            return;
+        }
+
+        $content = $workflow->move($this->item, auth()->user(), $slot, $date);
+        $this->reset('moving', 'moveTarget', 'moveDate');
+        $this->showItem = false;
+        unset($this->item, $this->calendar, $this->rows, $this->progress);
+        $this->dispatch('toast', message: 'اتنقل لـ '.$workflow->dayLabel($content));
+    }
+
+    // ---- Requests (Lead) -----------------------------------------------------------
+
+    /** An empty plan day: ask a writer for its content. */
+    public function emptySlot(int $slotId): void
+    {
+        abort_unless($this->canPlan(), 403);
+        $slot = Slot::where('client_id', $this->clientId)->findOrFail($slotId);
+        $this->startRequest();
+        $this->requestSlotId = $slot->id;
+        $this->requestDate = $slot->date->toDateString();
+        $this->showRequest = true;
+    }
+
+    /** An extra day: ask a writer (and a Designer) for it. */
+    public function addOnDay(?string $date = null): void
+    {
+        abort_unless($this->canPlan(), 403);
+        $this->startRequest();
+        $day = MonthBoard::parseDay($date);
+        $this->requestDate = ($day && $day->gte(PlanScheduler::today()) ? $day : PlanScheduler::today()->max($this->monthDate()))->toDateString();
+        $this->showRequest = true;
+    }
+
+    private function startRequest(): void
+    {
+        $this->resetValidation();
+        $this->reset('requestSlotId', 'requestDate', 'requestTitle', 'requestBrief', 'requestDesignerId');
+        $this->requestType = 'graphic';
+        $writers = $this->client->contentCreators()->where('active', true)->get();
+        $this->requestWriterId = $writers->count() === 1 ? $writers->first()->id : '';
+    }
+
+    public function requestWriters(): Collection
+    {
+        return $this->client->contentCreators()->where('active', true)->orderBy('name')->get();
+    }
+
+    public function requestDesigners(): Collection
+    {
+        $type = \App\Enums\Specialty::tryFrom($this->requestType) ?? \App\Enums\Specialty::Graphic;
+
+        return app(ContentWorkflow::class)->designersFor($this->client, $type);
+    }
+
+    public function saveRequest(ContentWorkflow $workflow): void
+    {
+        abort_unless($this->canPlan(), 403);
+        $slot = $this->requestSlotId ? Slot::where('client_id', $this->clientId)->findOrFail($this->requestSlotId) : null;
+        $date = $slot ? null : MonthBoard::parseDay($this->requestDate);
+        if (! $slot && ! $date) {
+            $this->addError('date', 'اختار اليوم.');
+
+            return;
+        }
+
+        $workflow->request($this->client, auth()->user(), [
+            'title' => $this->requestTitle,
+            'brief' => $this->requestBrief,
+            'type' => $this->requestType,
+            'writer_id' => $this->requestWriterId,
+            'designer_id' => $this->requestDesignerId,
+        ], $slot, $date);
+
+        $this->showRequest = false;
+        unset($this->calendar, $this->rows);
+        $this->dispatch('toast', message: 'اتبعت الطلب للكونتنت كرييتور');
     }
 
     #[Computed]
@@ -372,7 +622,21 @@ class Show extends Component
             \App\Models\UserNotification::where('url', 'like', '%/clients/'.$client->id)
                 ->orWhere('url', 'like', '%/clients/'.$client->id.'?%')
                 ->orWhere('url', 'like', '%/clients/'.$client->id.'/%')
+                ->orWhere('url', 'like', '%client='.$client->id)
+                ->orWhere('url', 'like', '%client='.$client->id.'&%')
                 ->delete();
+            // Links to its contents, designs and creatives from the other pages.
+            $refs = collect()
+                ->concat($client->contents()->pluck('id')->map(fn ($id) => 'content='.$id))
+                ->concat($client->designs()->pluck('id')->map(fn ($id) => 'design='.$id))
+                ->concat($client->creatives()->pluck('id')->map(fn ($id) => 'creative='.$id));
+            foreach ($refs->chunk(50) as $chunk) {
+                \App\Models\UserNotification::where(function ($q) use ($chunk) {
+                    foreach ($chunk as $ref) {
+                        $q->orWhere('url', 'like', '%'.$ref)->orWhere('url', 'like', '%'.$ref.'&%');
+                    }
+                })->delete();
+            }
             $client->delete(); // plans, slots, creatives, designs and their history cascade
         });
 
@@ -400,7 +664,7 @@ class Show extends Component
             'started' => $scheduler->hasStarted($client),
             'appliesFrom' => $scheduler->changeAppliesFrom($client),
             'canManagePages' => $this->canManagePages(),
-            'canCreate' => app(CreativeWorkflow::class)->canCreate(auth()->user(), $client),
+            'canPlan' => $this->canPlan(),
         ])->layout('layouts.app', ['heading' => $client->name, 'back' => route('clients.index')])
             ->title($client->name);
     }

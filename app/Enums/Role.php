@@ -5,7 +5,6 @@ namespace App\Enums;
 enum Role: string
 {
     case Lead = 'lead';
-    case Admin = 'admin';
     case Moderator = 'moderator';
     case ContentCreator = 'content_creator';
     case Designer = 'designer';
@@ -14,7 +13,6 @@ enum Role: string
     {
         return match ($this) {
             self::Lead => 'Team Leader',
-            self::Admin => 'Administrator',
             self::Moderator => 'Moderator',
             self::ContentCreator => 'Content Creator',
             self::Designer => 'Designer',
@@ -25,7 +23,6 @@ enum Role: string
     {
         return match ($this) {
             self::Lead => 'تيم ليدر',
-            self::Admin => 'أدمن',
             self::Moderator => 'مودريتور',
             self::ContentCreator => 'كونتنت كرييتور',
             self::Designer => 'ديزاينر',
@@ -40,13 +37,13 @@ enum Role: string
      */
     public static function assignable(): array
     {
-        return [self::Lead, self::Admin, self::Moderator, self::ContentCreator, self::Designer];
+        return [self::Lead, self::Moderator, self::ContentCreator, self::Designer];
     }
 
     /** Roles that are assigned per client (everything but the Team Leader, who sees all). */
     public static function clientRoles(): array
     {
-        return [self::Admin, self::Moderator, self::ContentCreator, self::Designer];
+        return [self::ContentCreator, self::Designer, self::Moderator];
     }
 
     /** Lower comes first: decides a multi-role user's home page and their "main" role. */
@@ -60,7 +57,6 @@ enum Role: string
     {
         return match ($this) {
             self::Lead => 'التيم ليدرز',
-            self::Admin => 'الأدمنز',
             self::Moderator => 'المودريتورز',
             self::ContentCreator => 'الكونتنت كرييتورز',
             self::Designer => 'الديزاينرز',

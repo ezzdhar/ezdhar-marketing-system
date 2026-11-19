@@ -1,13 +1,13 @@
 @php
     use App\Enums\CreativeStatus as S;
     $empty = [
-        'awaiting' => $isLead ? ['inbox', 'مفيش حاجة مستنياك', 'أول ما أدمن يبعت كرييتف للموافقة هيظهر هنا، وهيوصلك إشعار.'] : ['hourglass', 'مفيش حاجة مستنية الموافقة', 'الكرييتفس اللي بتبعتها للموافقة بتظهر هنا لحد ما الـ Team Leader يرد.'],
-        'needs_edits' => $isLead ? ['message-square-warning', 'مفيش كرييتفس راجعة للتعديل', 'لما تطلب تعديل على كرييتف هيفضل هنا لحد ما الأدمن يعدّله ويبعته تاني.'] : ['party-popper', 'مفيش تعديلات مطلوبة منك', 'لو الـ Team Leader طلب تعديل على أي كرييتف هيظهر هنا مع السبب.'],
+        'awaiting' => ['inbox', 'مفيش حاجة مستنية بصتك الأخيرة', 'لما توافق على كونتنت وديزاين مع بعض، كرييتف اليوم بيظهر هنا.'],
+        'needs_edits' => ['message-square-warning', 'مفيش كرييتفس راجعة للتعديل', 'لما ترجّع كرييتف للكونتنت كرييتور أو الديزاينر هيفضل هنا لحد ما التعديل يتوافق عليه.'],
         'approved' => ['badge-check', 'مفيش كرييتفس مستنية النشر', 'الكرييتفس اللي اتوافق عليها بتفضل هنا لحد ما المودريتور ينشرها.'],
     ][$tab];
 @endphp
 <div>
-    <x-page-header :title="$isLead ? 'الكرييتفز' : 'الموافقات'" :subtitle="$isLead ? 'راجع الكرييتفس، ووافق أو اطلب تعديل بالسبب.' : 'حالة الكرييتفس اللي بعتّها للموافقة.'" />
+    <x-page-header title="الكرييتفز" subtitle="البصة الأخيرة على كرييتف كل يوم: وافق يروح للمودريتور، أو رجّعه للكونتنت كرييتور أو الديزاينر بالسبب." />
 
     <div class="mb-6 flex flex-wrap items-center justify-between gap-3">
         <div class="flex flex-wrap gap-2" role="tablist">
@@ -36,8 +36,7 @@
     @else
         <ul class="space-y-3">
             @foreach ($this->items as $c)
-                @php($url = route('clients.show', ['client' => $c->client_id, 'month' => $c->date->format('Y-m'), 'creative' => $c->id]))
-                <li wire:key="a-{{ $c->id }}" class="card flex flex-wrap items-center gap-4 p-4 sm:flex-nowrap sm:p-5">
+                                <li wire:key="a-{{ $c->id }}" class="card flex flex-wrap items-center gap-4 p-4 sm:flex-nowrap sm:p-5">
                     {{-- Day --}}
                     <div @class(['grid w-16 shrink-0 place-items-center rounded-xl py-2 text-center', 'bg-danger-light text-danger-darker' => $c->isLate(), 'bg-amber-50 text-amber-900' => ! $c->isLate() && $c->isAtRisk(), 'bg-ink-light text-ink' => ! $c->isLate() && ! $c->isAtRisk()])>
                         <span class="text-[11px] leading-4">{{ $c->date->translatedFormat('l') }}</span>
@@ -50,11 +49,12 @@
                             <a href="{{ route('clients.show', $c->client_id) }}" wire:navigate.hover class="font-semibold text-brand-dark hover:underline">{{ $c->client->name }}</a>
                             <span>·</span>
                             <span>{{ $c->isExtra() ? 'إضافي' : 'بوست الخطة' }}</span>
-                            @if ($c->admin)<span>·</span><span>{{ $c->admin->name }}</span>@endif
+                            @if ($c->content?->writer)<span>·</span><span>{{ $c->content->writer->name }}</span>@endif
+                            @if ($c->content?->designer)<span>·</span><span>{{ $c->content->designer->name }}</span>@endif
                         </div>
                         <p class="truncate text-base font-semibold text-ink">{{ $c->title }}</p>
                         @if ($tab === 'needs_edits' && $c->rejection_reason)
-                            <p class="mt-1 line-clamp-2 text-sm text-danger-dark"><x-lucide-message-square-warning class="inline size-4" /> {{ $c->rejection_reason }}</p>
+                            <p class="mt-1 line-clamp-2 text-sm text-danger-dark"><x-lucide-message-square-warning class="inline size-4" /> {{ $c->returned_to ? 'عند '.\App\Services\CreativeWorkflow::RETURN_TO[$c->returned_to].': ' : '' }}{{ $c->rejection_reason }}</p>
                         @elseif ($c->submitted_at && $tab === 'awaiting')
                             <p class="mt-1 text-xs text-ink-soft">اتبعت {{ $c->submitted_at->diffForHumans() }}</p>
                         @endif
@@ -62,12 +62,10 @@
 
                     <div class="flex w-full flex-wrap items-center justify-between gap-3 sm:w-auto sm:justify-end">
                         <x-creative-status :creative="$c" />
-                        @if ($isLead && $c->status === S::AwaitingApproval)
-                            <x-button size="sm" icon="eye" wire:click="review({{ $c->id }})">مراجعة</x-button>
-                        @elseif ($isLead)
-                            <x-button size="sm" variant="neutral" wire:click="review({{ $c->id }})">تفاصيل</x-button>
+                        @if ($tab === 'awaiting')
+                            <x-button size="sm" icon="scan-eye" wire:click="review({{ $c->id }})">البصة الأخيرة</x-button>
                         @else
-                            <x-button size="sm" :variant="$tab === 'needs_edits' ? 'primary' : 'neutral'" :href="$url" :icon="$tab === 'needs_edits' ? 'pencil-line' : null">{{ $tab === 'needs_edits' ? 'تعديل' : 'فتح' }}</x-button>
+                            <x-button size="sm" variant="neutral" wire:click="review({{ $c->id }})">تفاصيل</x-button>
                         @endif
                     </div>
                 </li>
@@ -80,7 +78,7 @@
 
     @if ($isLead)
         @php($r = $this->reviewing)
-        <x-modal wire:model="showReview" :title="$r && $r->status === S::AwaitingApproval ? 'مراجعة الكرييتف' : 'تفاصيل الكرييتف'" maxWidth="max-w-2xl">
+        <x-modal wire:model="showReview" :title="$r && $this->canReview() ? 'البصة الأخيرة' : 'تفاصيل الكرييتف'" maxWidth="max-w-2xl">
             @if ($showReview && $r)
                 <div class="mb-6 flex flex-wrap items-center gap-2 text-sm">
                     <a href="{{ route('clients.show', ['client' => $r->client_id, 'month' => $r->date->format('Y-m')]) }}" wire:navigate.hover class="font-semibold text-brand-dark hover:underline">{{ $r->client->name }}</a>
@@ -94,13 +92,13 @@
                     @endif
                     <x-creative-status :creative="$r" />
                 </div>
-                @if ($r->admin)
-                    <p class="-mt-3 mb-6 text-xs text-ink-soft">عمله {{ $r->admin->name }}@if ($r->submitted_at)، واتبعت {{ $r->submitted_at->diffForHumans() }}@endif</p>
+                @if ($r->content)
+                    <p class="-mt-3 mb-6 text-xs text-ink-soft">الكونتنت: {{ $r->content->writer?->name ?? '—' }} · الديزاين: {{ ($r->content->designer ?? $r->design?->designer)?->name ?? '—' }}</p>
                 @endif
 
                 @if ($r->status === S::NeedsEdits && $r->rejection_reason)
                     <div class="mb-6 rounded-xl bg-danger-light p-4 text-sm text-danger-darker">
-                        <p class="mb-1 font-semibold">طلبت تعديل:</p>
+                        <p class="mb-1 font-semibold">رجّعته للتعديل{{ $r->returned_to ? ' عند '.\App\Services\CreativeWorkflow::RETURN_TO[$r->returned_to] : '' }}:</p>
                         <p class="whitespace-pre-line">{{ $r->rejection_reason }}</p>
                     </div>
                 @endif

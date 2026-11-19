@@ -5,7 +5,6 @@ namespace App\Services;
 use App\Enums\Role;
 use App\Models\Client;
 use App\Models\Content;
-use App\Models\Creative;
 use App\Models\Design;
 use App\Models\User;
 use Illuminate\Support\Collection;
@@ -15,10 +14,10 @@ use InvalidArgumentException;
 /**
  * What an employee still has open in each of their roles, so the Lead can hand it to
  * someone with the same role before deactivating the account or taking the role away:
- *  - Admin / Moderator: clients where they are the only active one in that role
- *  - Admin: their unfinished creatives (draft / awaiting approval / needs edits)
- *  - Designer: their designs not approved yet (awaiting approval / needs edits).
- *    A brand without a Designer is fine (Admins can add their own design links).
+ *  - Moderator: clients where they are the only active Moderator
+ *  - Designer: contents the Lead gave them whose design isn't approved yet, and their designs
+ *    not approved yet (awaiting approval / needs edits)
+ *  - Content Creator: their contents not approved yet (requested / awaiting / needs edits)
  *  - Team Leader: being the last active Team Leader.
  */
 class EmployeeWorkload
@@ -60,8 +59,8 @@ class EmployeeWorkload
 
     /**
      * Hand over the user's work in one role: $to joins (in that role) every active client
-     * $from is on in that role, and takes $from's unfinished creatives (Admin) or open designs
-     * (Designer). $from stays listed on those clients until deactivated or the role is removed.
+     * $from is on in that role, and takes $from's open contents (Content Creator) or open designs
+     * and contents to design (Designer). $from stays listed on those clients until deactivated or the role is removed.
      *
      * @return array{clients:int, creatives:int, designs:int}
      */
@@ -82,11 +81,7 @@ class EmployeeWorkload
                 }
             }
 
-            $creatives = $role === Role::Admin ? Creative::where('admin_id', $from->id)->unfinished()->get() : collect();
-            foreach ($creatives as $creative) {
-                $creative->update(['admin_id' => $to->id]);
-                $this->workflow->log($creative, $by, 'reassigned', $creative->status, $creative->status, 'من '.$from->name.' إلى '.$to->name);
-            }
+            $creatives = collect();
 
             $designs = $role === Role::Designer ? Design::where('designer_id', $from->id)->open()->get() : collect();
             foreach ($designs as $design) {
@@ -94,7 +89,7 @@ class EmployeeWorkload
                 $this->designs->log($design, $by, 'reassigned', 'من '.$from->name.' إلى '.$to->name);
             }
 
-            $taken = $role === Role::Designer ? $this->takenContents($from)->get() : collect();
+            $taken = $role === Role::Designer ? $this->designWork($from)->get() : collect();
             foreach ($taken as $content) {
                 $content->update(['designer_id' => $to->id, 'claimed_at' => now()]);
                 app(ContentWorkflow::class)->log($content, $by, 'reassigned', 'من '.$from->name.' إلى '.$to->name);
@@ -104,7 +99,7 @@ class EmployeeWorkload
                 $content->update(['writer_id' => $to->id]);
                 app(ContentWorkflow::class)->log($content, $by, 'reassigned', 'من '.$from->name.' إلى '.$to->name);
             }
-            $designs = $designs->concat($taken);
+            $designs = $designs->concat($taken->filter(fn ($c) => ! $designs->contains('content_id', $c->id)));
 
             if ($joined || $creatives->isNotEmpty() || $designs->isNotEmpty() || $contents->isNotEmpty()) {
                 $parts = array_filter([
@@ -139,21 +134,18 @@ class EmployeeWorkload
         }
 
         $label = $role->arabicLabel();
-        $lines = in_array($role, [Role::Admin, Role::Moderator], true)
+        $lines = $role === Role::Moderator
             ? $this->soleClients($user, $role)->map(fn (Client $c) => 'ال'.$label.' الوحيد على العميل '.$c->name)->values()->all()
             : [];
 
-        if ($role === Role::Admin && ($open = Creative::where('admin_id', $user->id)->unfinished()->count())) {
-            $lines[] = $open === 1 ? 'كرييتف واحد لسه ما خلصش' : $open.' كرييتفس لسه ما خلصوش';
-        }
         if ($role === Role::Designer && ($open = Design::where('designer_id', $user->id)->open()->count())) {
             $lines[] = $open === 1 ? 'ديزاين واحد لسه ما اتوافقش عليه' : $open.' ديزاينات لسه ما اتوافقش عليها';
         }
         if ($role === Role::Designer && ($taken = $this->takenContents($user)->count())) {
-            $lines[] = $taken === 1 ? 'كونتنت واحد واخده ولسه ما رفعش الديزاين' : $taken.' كونتنت واخدهم ولسه ما رفعش ديزاينهم';
+            $lines[] = $taken === 1 ? 'كونتنت واحد عليه ولسه ما رفعش الديزاين' : $taken.' كونتنت عليه ولسه ما رفعش ديزاينهم';
         }
         if ($role === Role::ContentCreator && ($open = Content::where('writer_id', $user->id)->open()->count())) {
-            $lines[] = $open === 1 ? 'كونتنت واحد لسه ما اتوافقش عليه' : $open.' كونتنت لسه ما اتوافقش عليهم';
+            $lines[] = $open === 1 ? 'كونتنت واحد لسه ما اتوافقش عليه (أو مطلوب يكتبه)' : $open.' كونتنت لسه ما اتوافقش عليهم (أو مطلوب يكتبهم)';
         }
 
         return $lines;
@@ -161,7 +153,13 @@ class EmployeeWorkload
 
     private function takenContents(User $user)
     {
-        return Content::where('designer_id', $user->id)->whereDoesntHave('design');
+        return Content::where('designer_id', $user->id)->where('status', \App\Enums\ContentStatus::Approved->value)->whereDoesntHave('design');
+    }
+
+    /** Contents given to the Designer whose design isn't approved yet: they move with the open designs. */
+    private function designWork(User $user)
+    {
+        return Content::designWorkOf($user);
     }
 
     private function soleClients(User $user, Role $role): Collection

@@ -3,36 +3,44 @@
 namespace App\Services;
 
 use App\Enums\ContentStatus as S;
+use App\Enums\CreativeStatus;
+use App\Enums\DesignStatus;
 use App\Enums\Role;
 use App\Enums\Specialty;
 use App\Models\Client;
 use App\Models\Content;
 use App\Models\ContentEvent;
+use App\Models\Creative;
+use App\Models\Slot;
 use App\Models\User;
+use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 /**
- * Content Creators' texts:
+ * The Content Creator decides what goes out on which day of a brand:
  *
- *   writer submits → awaiting_approval → (Lead) approved → a Designer of its type takes it
- *                                      → (Lead) needs_edits, reason required → writer fixes → awaiting_approval
+ *   writer writes on a plan day or an extra day → awaiting_approval
+ *     → (Lead) approved + given to a Designer of its type → Designer uploads the design
+ *       → (Lead) reviews text + design together → the day's creative (final look) → Moderator
+ *     → (Lead) needs_edits, reason required → writer fixes → awaiting_approval
  *
- * Once taken, the Designer uploads the design for it (DesignWorkflow::create with the content),
- * and the Lead reviews design and text together; edits asked at that stage go to the Designer.
- * The writer can edit or delete the text until it is approved. Every change writes a
- * content_events row.
+ * The Lead can also ask for a content on a day (requested, with a brief) for a writer and a
+ * Designer, and move a day's content to another day (swapping with what is there).
+ * Every change writes a content_events row.
  */
 class ContentWorkflow
 {
-    public const FIELDS = ['title', 'body', 'notes', 'type'];
+    public const FIELDS = ['title', 'body', 'type', 'tov', 'references', 'notes'];
+
+    public const MAX_REFERENCES = 10;
 
     public function __construct(private Notifier $notifier) {}
 
     // ---- Permissions -------------------------------------------------------
 
-    public function canCreate(User $user, Client $client): bool
+    public function canWrite(User $user, Client $client): bool
     {
         return ! $client->isArchived() && $client->hasMember($user, Role::ContentCreator);
     }
@@ -40,58 +48,88 @@ class ContentWorkflow
     public function canEdit(User $user, Content $content): bool
     {
         return $content->writer_id === $user->id
-            && $content->hasStatus(S::AwaitingApproval, S::NeedsEdits)
-            && $this->canCreate($user, $content->client);
+            && $content->hasStatus(S::Requested, S::AwaitingApproval, S::NeedsEdits)
+            && $this->canWrite($user, $content->client);
     }
 
-    /** A Designer of the brand whose specialty matches the content's type. */
+    /** Only what the writer started themselves, before it is approved; the Lead cancels requests. */
+    public function canDelete(User $user, Content $content): bool
+    {
+        if ($user->isLead()) {
+            return $content->status !== S::Approved;
+        }
+
+        return $this->canEdit($user, $content) && $content->status !== S::Requested;
+    }
+
+    /** The Designer the Lead gave it to. */
     public function canDesign(User $user, Content $content): bool
     {
         return $content->status === S::Approved
+            && $content->designer_id === $user->id
             && ! $content->client->isArchived()
-            && $content->client->hasMember($user, Role::Designer)
-            && ($user->specialty ?? Specialty::Graphic) === $content->type;
+            && $content->client->hasMember($user, Role::Designer);
+    }
+
+    /** Designers of the brand who can make this type (graphic / video). */
+    public function designersFor(Client $client, Specialty $type)
+    {
+        return $client->designers()->where('active', true)->orderBy('name')->get()
+            ->filter(fn (User $u) => ($u->specialty ?? Specialty::Graphic) === $type)->values();
     }
 
     // ---- Writer --------------------------------------------------------------
 
-    /** @param  array<string, mixed>  $data  title, body, type (graphic|video), notes */
-    public function create(Client $client, User $by, array $data): Content
+    /**
+     * A new content on a plan day ($slot) or an extra day ($date).
+     *
+     * @param  array<string, mixed>  $data  title, body, type (graphic|video), tov, references, notes
+     */
+    public function create(Client $client, User $by, array $data, ?Slot $slot = null, ?CarbonImmutable $date = null): Content
     {
-        $this->authorize($this->canCreate($by, $client));
+        $this->authorize($this->canWrite($by, $client));
         $data = $this->only($data, required: true);
 
-        return DB::transaction(function () use ($client, $by, $data) {
+        return DB::transaction(function () use ($client, $by, $data, $slot, $date) {
+            [$slotId, $day] = $this->placeOn($client, $slot, $date);
+
             $content = Content::create($data + [
                 'client_id' => $client->id,
                 'writer_id' => $by->id,
+                'slot_id' => $slotId,
+                'date' => $day->toDateString(),
                 'status' => S::AwaitingApproval,
                 'submitted_at' => now(),
             ]);
-            $this->log($content, $by, 'submitted');
+            $this->log($content, $by, 'submitted', $this->dayLabel($content));
             $this->notifyLeads($content, $by, again: false);
 
             return $content;
         });
     }
 
-    /** @param  array<string, mixed>  $data */
+    /**
+     * The writer's edits. A request or a text sent back for edits goes (back) to the Lead.
+     *
+     * @param  array<string, mixed>  $data
+     */
     public function update(Content $content, User $by, array $data): Content
     {
         return DB::transaction(function () use ($content, $by, $data) {
             $content = $this->fresh($content);
             $this->authorize($this->canEdit($by, $content));
 
-            $content->fill($this->only($data, required: false));
-            $resubmit = $content->status === S::NeedsEdits;
+            $first = $content->status === S::Requested;
+            $content->fill($this->only($data, required: $first));
+            $resubmit = $content->hasStatus(S::NeedsEdits, S::Requested);
             if (! $content->isDirty() && ! $resubmit) {
                 return $content;
             }
 
             if ($resubmit) {
                 $content->fill(['status' => S::AwaitingApproval, 'submitted_at' => now()])->save();
-                $this->log($content, $by, 'resubmitted');
-                $this->notifyLeads($content, $by, again: true);
+                $this->log($content, $by, $first ? 'submitted' : 'resubmitted');
+                $this->notifyLeads($content, $by, again: ! $first);
             } else {
                 $content->save();
                 $this->log($content, $by, 'updated');
@@ -105,7 +143,13 @@ class ContentWorkflow
     {
         DB::transaction(function () use ($content, $by) {
             $content = $this->fresh($content);
-            $this->authorize($this->canEdit($by, $content));
+            $this->authorize($this->canDelete($by, $content));
+            if ($content->design()->exists() || $content->creative()->exists()) {
+                throw ValidationException::withMessages(['content' => 'الكونتنت ده عليه ديزاين أو كرييتف، مينفعش يتمسح.']);
+            }
+            if ($content->status === S::Requested && $content->writer && $content->writer_id !== $by->id) {
+                $this->notifier->send($content->writer, 'content_request_cancelled', 'الـ Team Leader لغى طلب "'.$content->title.'" ('.$content->client->name.')', route('contents.index', ['client' => $content->client_id]));
+            }
             $content->delete();
         });
     }
@@ -117,28 +161,100 @@ class ContentWorkflow
         return (int) ContentEvent::where('content_id', $content->id)->max('id');
     }
 
-    public function approve(Content $content, User $by, ?int $seenVersion = null): Content
+    /**
+     * The Lead asks for a content on a day: a writer of the brand writes it, then it goes to
+     * the Designer the Lead picked (or picks at approval).
+     *
+     * @param  array<string, mixed>  $data  title, brief, type, writer_id, designer_id (optional)
+     */
+    public function request(Client $client, User $by, array $data, ?Slot $slot = null, ?CarbonImmutable $date = null): Content
+    {
+        $this->authorize($by->isLead() && ! $client->isArchived());
+
+        $title = trim((string) ($data['title'] ?? ''));
+        $brief = trim((string) ($data['brief'] ?? ''));
+        $type = $data['type'] instanceof Specialty ? $data['type'] : Specialty::tryFrom((string) ($data['type'] ?? ''));
+        $writer = $client->contentCreators()->where('active', true)->find((int) ($data['writer_id'] ?? 0));
+        $errors = array_filter([
+            'title' => $title === '' ? 'اكتب عنوان للطلب.' : null,
+            'brief' => $brief === '' ? 'اكتب المطلوب، عشان الكونتنت كرييتور يعرف يكتب إيه.' : null,
+            'type' => $type ? null : 'اختار محتاج جرافيك ولا فيديو.',
+            'writer_id' => $writer ? null : 'اختار الكونتنت كرييتور من فريق البراند.',
+        ]);
+        $designer = null;
+        if ($type && ! empty($data['designer_id'])) {
+            $designer = $this->designersFor($client, $type)->firstWhere('id', (int) $data['designer_id']);
+            if (! $designer) {
+                $errors['designer_id'] = 'اختار ديزاينر '.$type->label().' من فريق البراند.';
+            }
+        }
+        if ($errors) {
+            throw ValidationException::withMessages($errors);
+        }
+
+        return DB::transaction(function () use ($client, $by, $title, $brief, $type, $writer, $designer, $slot, $date) {
+            [$slotId, $day] = $this->placeOn($client, $slot, $date);
+
+            $content = Content::create([
+                'client_id' => $client->id,
+                'writer_id' => $writer->id,
+                'designer_id' => $designer?->id,
+                'claimed_at' => $designer ? now() : null,
+                'requested_by' => $by->id,
+                'slot_id' => $slotId,
+                'date' => $day->toDateString(),
+                'type' => $type,
+                'title' => mb_substr($title, 0, 150),
+                'body' => '',
+                'brief' => $brief,
+                'status' => S::Requested,
+            ]);
+            $this->log($content, $by, 'requested', $brief);
+            $this->notifier->send(
+                $writer,
+                'content_requested',
+                $by->name.' طالب منك كونتنت "'.$content->title.'" لـ '.$client->name.' يوم '.$content->date->translatedFormat('l j F'),
+                $this->url($content),
+            );
+
+            return $content;
+        });
+    }
+
+    /**
+     * Approve the text and give it to a Designer of its type. If the text came back from the
+     * final look and its design is already approved, the creative goes straight to the final
+     * look again.
+     */
+    public function approve(Content $content, User $by, ?int $designerId = null, ?int $seenVersion = null): Content
     {
         $this->authorize($by->isLead());
 
-        return DB::transaction(function () use ($content, $by, $seenVersion) {
+        return DB::transaction(function () use ($content, $by, $designerId, $seenVersion) {
             $content = $this->fresh($content);
             $this->expect($content, S::AwaitingApproval);
             $this->expectVersion($content, $seenVersion);
 
-            $content->fill(['status' => S::Approved, 'approved_at' => now(), 'approved_by' => $by->id, 'rejection_reason' => null])->save();
-            $this->log($content, $by, 'approved');
+            $design = $content->design;
+            $designer = $this->pickDesigner($content, $designerId ?? $content->designer_id, required: $design === null);
+            $newDesigner = $designer && $designer->id !== $content->designer_id;
+
+            $content->fill([
+                'status' => S::Approved, 'approved_at' => now(), 'approved_by' => $by->id, 'rejection_reason' => null,
+                'designer_id' => $design ? $content->designer_id : $designer?->id,
+                'claimed_at' => $newDesigner && ! $design ? now() : $content->claimed_at,
+            ])->save();
+            $this->log($content, $by, 'approved', $designer && ! $design ? 'للديزاينر '.$designer->name : null);
 
             if ($content->writer) {
-                $this->notifier->send($content->writer, 'content_approved', 'اتوافق على "'.$content->title.'" ('.$content->client->name.') وراح للديزاينرز', route('contents.index', ['content' => $content->id]));
+                $this->notifier->send($content->writer, 'content_approved', 'اتوافق على "'.$content->title.'" ('.$content->client->name.')'.($design ? '' : ' وراح للديزاينر'), $this->url($content));
             }
-            $designers = $content->client->designers()->get()->filter(fn (User $u) => ($u->specialty ?? Specialty::Graphic) === $content->type);
-            $this->notifier->send(
-                $designers,
-                'content_ready',
-                'كونتنت جديد محتاج '.$content->type->label().' لـ '.$content->client->name.': "'.$content->title.'"',
-                route('designs.index', ['tab' => 'contents']),
-            );
+
+            if ($design && $design->status === DesignStatus::Approved) {
+                app(CreativeWorkflow::class)->fromContent($content, $design, $by);
+            } elseif ($designer && ! $design) {
+                $this->notifyDesigner($content, $designer);
+            }
 
             return $content;
         });
@@ -147,63 +263,112 @@ class ContentWorkflow
     public function reject(Content $content, User $by, string $reason, ?int $seenVersion = null): Content
     {
         $this->authorize($by->isLead());
-        $reason = trim($reason);
-        if ($reason === '') {
-            throw ValidationException::withMessages(['reason' => 'اكتب سبب طلب التعديل.']);
-        }
+        $reason = $this->reason($reason);
 
         return DB::transaction(function () use ($content, $by, $reason, $seenVersion) {
             $content = $this->fresh($content);
             $this->expect($content, S::AwaitingApproval);
             $this->expectVersion($content, $seenVersion);
 
-            $content->fill(['status' => S::NeedsEdits, 'rejection_reason' => $reason])->save();
-            $this->log($content, $by, 'rejected', $reason);
+            $this->sendBack($content, $by, $reason);
 
-            if ($content->writer) {
-                $this->notifier->send($content->writer, 'content_rejected', '"'.$content->title.'" ('.$content->client->name.') محتاج تعديل: '.Str::limit($reason, 140), route('contents.index', ['content' => $content->id]));
+            return $content;
+        });
+    }
+
+    /** Back to the writer with a reason: from the Lead's review or from the final look. */
+    public function sendBack(Content $content, User $by, string $reason, bool $fromFinalLook = false): void
+    {
+        $content->fill(['status' => S::NeedsEdits, 'rejection_reason' => $reason])->save();
+        $this->log($content, $by, 'rejected', $reason);
+
+        if ($content->writer) {
+            $this->notifier->send(
+                $content->writer,
+                'content_rejected',
+                '"'.$content->title.'" ('.$content->client->name.')'.($fromFinalLook ? ' رجعلك من البصة الأخيرة' : '').' محتاج تعديل: '.Str::limit($reason, 140),
+                $this->url($content),
+            );
+        }
+    }
+
+    /** Give an approved content (with no design yet) to another Designer of its type. */
+    public function assignDesigner(Content $content, User $by, int $designerId): Content
+    {
+        $this->authorize($by->isLead());
+
+        return DB::transaction(function () use ($content, $by, $designerId) {
+            $content = $this->fresh($content);
+            $this->expect($content, S::Approved);
+            if ($content->design()->exists()) {
+                throw ValidationException::withMessages(['designer_id' => 'الديزاينر رفع الديزاين بالفعل، مينفعش يتغير دلوقتي.']);
+            }
+            $designer = $this->pickDesigner($content, $designerId, required: true);
+            if ($designer->id === $content->designer_id) {
+                return $content;
+            }
+            $old = $content->designer;
+            $content->fill(['designer_id' => $designer->id, 'claimed_at' => now()])->save();
+            $this->log($content, $by, 'assigned', ($old ? 'من '.$old->name.' ' : '').'إلى '.$designer->name);
+            $this->notifyDesigner($content, $designer);
+            if ($old && $old->id !== $designer->id) {
+                $this->notifier->send($old, 'content_unassigned', '"'.$content->title.'" ('.$content->client->name.') اتنقل لديزاينر تاني', route('designs.index'));
             }
 
             return $content;
         });
     }
 
-    // ---- Designer --------------------------------------------------------------
-
-    /** Take an approved content to design it, so no other Designer starts on it too. */
-    public function claim(Content $content, User $by): Content
+    /**
+     * Move a content (and its creative) to another day of the same brand: a plan day ($slot)
+     * or an extra day ($date). If that plan day has a content, the two swap days.
+     */
+    public function move(Content $content, User $by, ?Slot $slot = null, ?CarbonImmutable $date = null): Content
     {
-        return DB::transaction(function () use ($content, $by) {
+        $this->authorize($by->isLead());
+
+        return DB::transaction(function () use ($content, $by, $slot, $date) {
             $content = $this->fresh($content);
-            $this->authorize($this->canDesign($by, $content));
-            if ($content->designer_id && $content->designer_id !== $by->id) {
-                throw ValidationException::withMessages(['content' => 'ديزاينر تاني بدأ يشتغل على الكونتنت ده.']);
+            if ($content->creative?->status === CreativeStatus::Published) {
+                throw ValidationException::withMessages(['move' => 'الكرييتف ده اتنشر خلاص، مينفعش يتنقل.']);
             }
-            if ($content->design()->exists()) {
-                throw ValidationException::withMessages(['content' => 'الكونتنت ده اترفعله ديزاين بالفعل.']);
-            }
-            if (! $content->designer_id) {
-                $content->fill(['designer_id' => $by->id, 'claimed_at' => now()])->save();
-                $this->log($content, $by, 'claimed');
+            if ($slot) {
+                abort_unless($slot->client_id === $content->client_id, 404);
+                if ($slot->id === $content->slot_id) {
+                    return $content;
+                }
+                if (Creative::where('slot_id', $slot->id)->whereNull('content_id')->exists()) {
+                    throw ValidationException::withMessages(['move' => 'اليوم ده عليه كرييتف قديم من غير كونتنت. افتحه من صفحة العميل.']);
+                }
+            } elseif (! $date) {
+                throw ValidationException::withMessages(['move' => 'اختار اليوم.']);
             }
 
-            return $content;
-        });
-    }
-
-    /** Give it back before uploading a design, so another Designer can take it. */
-    public function unclaim(Content $content, User $by): Content
-    {
-        return DB::transaction(function () use ($content, $by) {
-            $content = $this->fresh($content);
-            $this->authorize($content->designer_id === $by->id || $by->isLead());
-            if ($content->design()->exists()) {
-                throw ValidationException::withMessages(['content' => 'اترفع ديزاين للكونتنت ده. امسح الديزاين الأول لو عايز تسيبه.']);
+            $other = $slot ? Content::with('creative')->where('slot_id', $slot->id)->lockForUpdate()->first() : null;
+            if ($other?->creative?->status === CreativeStatus::Published) {
+                throw ValidationException::withMessages(['move' => 'اليوم ده عليه كرييتف اتنشر، مينفعش يتبدل.']);
             }
-            $content->fill(['designer_id' => null, 'claimed_at' => null])->save();
-            $this->log($content, $by, 'unclaimed');
 
-            return $content;
+            $from = [$content->slot_id, $content->date];
+            $to = [$slot?->id, $slot?->date ?? $date];
+
+            // slot_id is unique: free both before placing them.
+            $content->update(['slot_id' => null]);
+            $content->creative?->update(['slot_id' => null]);
+            if ($other) {
+                $other->update(['slot_id' => null]);
+                $other->creative?->update(['slot_id' => null]);
+                $this->place($other, $from[0], $from[1]);
+                $this->log($other, $by, 'moved', 'اتبدل مع "'.$content->title.'" → '.$this->dayLabel($other));
+            }
+            $this->place($content, $to[0], $to[1]);
+            $this->log($content, $by, 'moved', ($other ? 'اتبدل مع "'.$other->title.'" → ' : '').$this->dayLabel($content));
+
+            foreach (array_filter([$content, $other]) as $moved) {
+                $this->notifyMoved($moved->fresh(['creative', 'client', 'writer', 'designer']), $by);
+            }
+
+            return $content->fresh();
         });
     }
 
@@ -214,14 +379,98 @@ class ContentWorkflow
         ContentEvent::create(['content_id' => $content->id, 'user_id' => $by?->id, 'type' => $type, 'note' => $note]);
     }
 
+    public function url(Content $content): string
+    {
+        return route('contents.index', ['client' => $content->client_id, 'month' => $content->date->format('Y-m'), 'content' => $content->id]);
+    }
+
+    public function dayLabel(Content $content): string
+    {
+        return ($content->slot_id ? 'بوست الخطة' : 'يوم إضافي').' '.$content->date->translatedFormat('l j F');
+    }
+
+    /** @return array{0: ?int, 1: CarbonImmutable} */
+    private function placeOn(Client $client, ?Slot $slot, ?CarbonImmutable $date): array
+    {
+        if ($slot) {
+            abort_unless($slot->client_id === $client->id, 404);
+            if (Content::where('slot_id', $slot->id)->lockForUpdate()->exists()) {
+                throw ValidationException::withMessages(['date' => 'اليوم ده عليه كونتنت بالفعل.']);
+            }
+            if (Creative::where('slot_id', $slot->id)->exists()) {
+                throw ValidationException::withMessages(['date' => 'اليوم ده عليه كرييتف بالفعل.']);
+            }
+
+            return [$slot->id, $slot->date];
+        }
+        if (! $date) {
+            throw ValidationException::withMessages(['date' => 'اختار اليوم.']);
+        }
+        if ($date->lt(PlanScheduler::today())) {
+            throw ValidationException::withMessages(['date' => 'اليوم ده فات. اختار النهارده أو بعده.']);
+        }
+
+        return [null, $date];
+    }
+
+    private function place(Content $content, ?int $slotId, CarbonImmutable $date): void
+    {
+        $content->update(['slot_id' => $slotId, 'date' => $date->toDateString()]);
+        $content->creative?->update(['slot_id' => $slotId, 'date' => $date->toDateString()]);
+    }
+
+    private function pickDesigner(Content $content, ?int $designerId, bool $required): ?User
+    {
+        $designers = $this->designersFor($content->client, $content->type);
+        $designer = $designerId ? $designers->firstWhere('id', $designerId) : null;
+        if ($designer || ! $required) {
+            return $designer;
+        }
+        if ($designers->isEmpty()) {
+            throw ValidationException::withMessages(['designer_id' => 'مفيش ديزاينر '.$content->type->label().' على '.$content->client->name.'. ضيف واحد لفريق البراند الأول.']);
+        }
+
+        throw ValidationException::withMessages(['designer_id' => 'اختار الديزاينر اللي هيشتغل عليه.']);
+    }
+
+    private function notifyDesigner(Content $content, User $designer): void
+    {
+        $this->notifier->send(
+            $designer,
+            'content_ready',
+            'كونتنت جديد عليك لـ '.$content->client->name.' يوم '.$content->date->translatedFormat('l j F').': "'.$content->title.'"',
+            route('designs.index', ['month' => $content->date->format('Y-m'), 'content' => $content->id]),
+        );
+    }
+
+    private function notifyMoved(Content $content, User $by): void
+    {
+        $text = '"'.$content->title.'" ('.$content->client->name.') اتنقل لـ '.$this->dayLabel($content);
+        $people = collect([$content->writer, $content->designer])->filter()->unique('id')->reject(fn ($u) => $u->id === $by->id);
+        $this->notifier->send($people, 'content_moved', $text, $this->url($content));
+        if ($content->creative?->status === CreativeStatus::Approved) {
+            $this->notifier->send($content->client->moderators()->get(), 'content_moved', $text, route('publishing.index', ['creative' => $content->creative->id]));
+        }
+    }
+
     private function notifyLeads(Content $content, User $by, bool $again): void
     {
         $this->notifier->send(
             $this->notifier->leads(),
             'content_submitted',
-            $by->name.($again ? ' عدّل وبعت تاني ' : ' كتب كونتنت ').'"'.$content->title.'" ('.$content->client->name.') للموافقة',
-            route('contents.index', ['content' => $content->id]),
+            $by->name.($again ? ' عدّل وبعت تاني ' : ' كتب كونتنت ').'"'.$content->title.'" ('.$content->client->name.'، '.$content->date->translatedFormat('j F').') للموافقة',
+            $this->url($content),
         );
+    }
+
+    private function reason(string $reason): string
+    {
+        $reason = trim($reason);
+        if ($reason === '') {
+            throw ValidationException::withMessages(['reason' => 'اكتب سبب طلب التعديل.']);
+        }
+
+        return $reason;
     }
 
     /** @param  array<string, mixed>  $data */
@@ -239,6 +488,24 @@ class ContentWorkflow
         }
 
         $errors = [];
+        if (array_key_exists('references', $out)) {
+            $refs = [];
+            foreach (array_values((array) ($out['references'] ?? [])) as $i => $ref) {
+                $ref = trim((string) $ref);
+                if ($ref === '') {
+                    continue;
+                }
+                if (! filter_var($ref, FILTER_VALIDATE_URL) || ! preg_match('#^https?://#i', $ref) || mb_strlen($ref) > 500) {
+                    $errors['references.'.$i] = 'لينك الريفرنس لازم يبدأ بـ https://';
+                }
+                $refs[] = $ref;
+            }
+            if (count($refs) > self::MAX_REFERENCES) {
+                $errors['references'] = 'أقصى عدد '.self::MAX_REFERENCES.' ريفرنسات.';
+            }
+            $out['references'] = $refs ?: null;
+        }
+
         foreach (['title' => 'اكتب عنوان للكونتنت.', 'body' => 'اكتب الكونتنت نفسه.', 'type' => 'اختار محتاج جرافيك ولا فيديو.'] as $key => $message) {
             if (($required && ! isset($out[$key])) || (array_key_exists($key, $out) && $out[$key] === null)) {
                 $errors[$key] = $message;
@@ -253,7 +520,7 @@ class ContentWorkflow
 
     private function fresh(Content $content): Content
     {
-        return Content::with(['client', 'writer'])->lockForUpdate()->findOrFail($content->id);
+        return Content::with(['client', 'writer', 'designer', 'design', 'creative'])->lockForUpdate()->findOrFail($content->id);
     }
 
     private function expect(Content $content, S ...$allowed): void

@@ -2,32 +2,38 @@
 
 namespace Tests\Feature;
 
+use App\Enums\ContentStatus;
 use App\Enums\CreativeStatus;
+use App\Enums\DesignStatus;
 use App\Livewire\Clients\Show;
 use App\Livewire\Creatives\CreativeForm;
 use App\Livewire\Users\Index as UsersIndex;
 use App\Models\Client;
+use App\Models\Content;
 use App\Models\Creative;
 use App\Models\Platform;
 use App\Models\Slot;
 use App\Models\User;
 use App\Models\UserNotification;
 use App\Services\ClientProgress;
+use App\Services\ContentWorkflow;
 use App\Services\CreativeWorkflow;
+use App\Services\DesignWorkflow;
 use App\Services\PlanScheduler;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Validation\ValidationException;
 use Livewire\Livewire;
+use Tests\Feature\Concerns\MakesDays;
 use Tests\TestCase;
 
+/** A day's creative: made from content + design, the Lead's final look, swapping days, requests. */
 class CreativesTest extends TestCase
 {
+    use MakesDays;
     use RefreshDatabase;
 
     private User $lead;
-
-    private User $admin;
 
     private User $mod;
 
@@ -40,16 +46,18 @@ class CreativesTest extends TestCase
         $this->seed();
         $this->lead = User::withRole('lead')->first();
         $this->lead->update(['must_change_password' => false]);
-        $this->admin = User::factory()->admin()->create();
         $this->mod = User::factory()->moderator()->create();
-        $this->client = $this->makeClient([$this->admin, $this->mod]);
+        $this->client = $this->makeClient([$this->mod]);
+        $this->dayTeam($this->client);
     }
 
     private function makeClient(array $members = [], int $count = 10): Client
     {
         $client = Client::factory()->create(['default_tov' => 'ودود وبسيط']);
         $client->platforms()->sync(Platform::limit(2)->pluck('id'));
-        $client->members()->sync(collect($members)->pluck('id'));
+        foreach ($members as $m) {
+            $client->members()->attach($m->id, ['role' => $m->role->value]);
+        }
         app(PlanScheduler::class)->createInitialPlan($client, $count, CarbonImmutable::parse('2026-11-01'), null);
         app(PlanScheduler::class)->ensureMonth($client->fresh(), CarbonImmutable::parse('2026-11-01'));
 
@@ -66,186 +74,208 @@ class CreativesTest extends TestCase
         return app(CreativeWorkflow::class);
     }
 
-    private function awaiting(?Slot $slot = null): Creative
+    public function test_approving_content_and_design_makes_the_days_creative_for_the_final_look(): void
     {
-        $c = $this->workflow()->create($this->client, $this->admin, ['title' => 'عرض الجمعة', 'design_link' => 'https://figma.com/x'], $slot ?? $this->slot());
+        $creative = $this->finalLook($this->client, $this->slot(), data: ['tov' => 'هادي', 'references' => ['https://behance.net/r1']]);
 
-        return $this->workflow()->submit($c, $this->admin);
+        $this->assertSame(CreativeStatus::AwaitingApproval, $creative->status);
+        $this->assertSame($this->slot()->id, $creative->slot_id);
+        $this->assertSame('2026-11-22', $creative->date->toDateString());
+        $this->assertSame('كابشن العرض', $creative->caption);
+        $this->assertSame('هادي', $creative->tov); // the content's TOV, not the client's
+        $this->assertSame('https://figma.com/x', $creative->design_link);
+        $this->assertNotNull($creative->content_id);
+
+        // The final look sends it to the Moderators, and tells the writer and the Designer.
+        $this->actingAs($this->lead);
+        Livewire::test(CreativeForm::class, ['clientId' => $this->client->id])
+            ->call('open', id: $creative->id)
+            ->assertSee('البصة الأخيرة')
+            ->assertSee('https://behance.net/r1')
+            ->call('approveCreative')
+            ->assertHasNoErrors();
+
+        $this->assertSame(CreativeStatus::Approved, $creative->fresh()->status);
+        $this->assertSame(1, UserNotification::where('user_id', $this->mod->id)->where('type', 'creative_approved')->count());
+        $this->assertSame(1, UserNotification::where('user_id', $this->dayWriter->id)->where('type', 'creative_approved')->count());
+        $this->assertSame(1, UserNotification::where('user_id', $this->dayDesigner->id)->where('type', 'creative_approved')->count());
     }
 
-    public function test_admin_creates_draft_on_plan_day_with_client_tov_then_submits(): void
+    public function test_final_look_sends_back_to_the_designer_and_their_fix_brings_it_back(): void
     {
-        $this->actingAs($this->admin);
-        $slot = $this->slot();
-
-        Livewire::test(CreativeForm::class, ['clientId' => $this->client->id])
-            ->call('open', slotId: $slot->id)
-            ->assertSet('tov', 'ودود وبسيط')
-            ->assertSet('date', '2026-11-22')
-            ->set('title', 'عرض الويك إند')
-            ->call('save')
-            ->assertHasNoErrors()
-            ->assertDispatched('creative-saved');
-
-        $creative = Creative::firstOrFail();
-        $this->assertSame(CreativeStatus::Draft, $creative->status);
-        $this->assertSame($slot->id, $creative->slot_id);
-        $this->assertSame($this->admin->id, $creative->admin_id);
-
-        // The design link is required before submitting.
-        Livewire::test(CreativeForm::class, ['clientId' => $this->client->id])
-            ->call('open', id: $creative->id)
-            ->call('submit')
-            ->assertHasErrors('design_link');
-        $this->assertSame(CreativeStatus::Draft, $creative->fresh()->status);
+        $creative = $this->finalLook($this->client, $this->slot());
+        $this->actingAs($this->lead);
 
         Livewire::test(CreativeForm::class, ['clientId' => $this->client->id])
             ->call('open', id: $creative->id)
-            ->set('design_link', 'https://www.figma.com/design/abc')
-            ->call('submit')
+            ->set('rejecting', true)
+            ->set('reason', 'كبّر اللوجو')
+            ->call('rejectCreative')
+            ->assertHasErrors('returnTo')
+            ->set('returnTo', 'designer')
+            ->call('rejectCreative')
             ->assertHasNoErrors();
 
         $creative->refresh();
+        $design = $creative->design;
+        $this->assertSame(CreativeStatus::NeedsEdits, $creative->status);
+        $this->assertSame('designer', $creative->returned_to);
+        $this->assertSame(DesignStatus::NeedsEdits, $design->status);
+        $this->assertSame(ContentStatus::Approved, $creative->content->status);
+        $this->assertSame(1, UserNotification::where('user_id', $this->dayDesigner->id)->where('type', 'design_rejected')->count());
+
+        app(DesignWorkflow::class)->update($design, $this->dayDesigner, ['link' => 'https://figma.com/v2']);
+        app(DesignWorkflow::class)->approve($design->fresh(), $this->lead);
+
+        $creative->refresh();
         $this->assertSame(CreativeStatus::AwaitingApproval, $creative->status);
-        $this->assertNotNull($creative->submitted_at);
-        $this->assertSame(['submitted', 'updated', 'created'], $creative->events()->pluck('type')->all());
-        $this->assertSame(1, UserNotification::where('user_id', $this->lead->id)->where('type', 'creative_submitted')->count());
+        $this->assertSame('https://figma.com/v2', $creative->design_link);
+        $this->assertNull($creative->returned_to);
+        $this->assertSame(1, Creative::count());
     }
 
-    public function test_service_also_refuses_submit_without_design_link(): void
+    public function test_final_look_sends_back_to_the_writer_and_their_fix_brings_it_back(): void
     {
-        $c = $this->workflow()->create($this->client, $this->admin, ['title' => 'x'], $this->slot());
-        $this->expectException(ValidationException::class);
-        $this->workflow()->submit($c, $this->admin);
+        $creative = $this->finalLook($this->client, $this->slot());
+        $this->workflow()->reject($creative, $this->lead, 'غيّر الكابشن', 'writer');
+
+        $content = $creative->content->fresh();
+        $this->assertSame(ContentStatus::NeedsEdits, $content->status);
+        $this->assertSame('needs_edits', $content->stage());
+        $this->assertSame(1, UserNotification::where('user_id', $this->dayWriter->id)->where('type', 'content_rejected')->count());
+
+        $contents = app(ContentWorkflow::class);
+        $contents->update($content, $this->dayWriter, ['body' => 'كابشن جديد']);
+        $contents->approve($content->fresh(), $this->lead); // keeps the Designer; design already approved
+
+        $creative->refresh();
+        $this->assertSame(CreativeStatus::AwaitingApproval, $creative->status);
+        $this->assertSame('كابشن جديد', $creative->caption);
     }
 
-    public function test_one_creative_per_plan_day(): void
+    public function test_only_the_lead_edits_and_editing_an_approved_creative_sends_it_back(): void
     {
-        $this->workflow()->create($this->client, $this->admin, ['title' => 'a'], $this->slot());
-        $this->expectException(ValidationException::class);
-        $this->workflow()->create($this->client, $this->admin, ['title' => 'b'], $this->slot());
-    }
+        $creative = $this->approvedCreative($this->client, $this->slot());
 
-    public function test_only_the_clients_admins_can_create_or_edit(): void
-    {
-        $outsider = User::factory()->admin()->create();
-        $slot = $this->slot();
-
-        $this->actingAs($outsider);
-        Livewire::test(CreativeForm::class, ['clientId' => $this->client->id])->assertForbidden();
-
-        foreach ([$this->mod, $this->lead] as $user) {
-            $this->actingAs($user);
-            Livewire::test(CreativeForm::class, ['clientId' => $this->client->id])
-                ->call('open', slotId: $slot->id)
-                ->assertForbidden();
-        }
-
-        $creative = $this->awaiting();
         $this->actingAs($this->mod);
         Livewire::test(CreativeForm::class, ['clientId' => $this->client->id])
             ->call('open', id: $creative->id)
-            ->assertSet('show', true)
             ->assertSee('فتح الديزاين')
-            ->set('title', 'hack')
-            ->call('save')
+            ->assertDontSee('تعديل بسيط')
+            ->call('startEditing')
             ->assertForbidden();
-        $this->assertSame('عرض الجمعة', $creative->fresh()->title);
-    }
 
-    public function test_extra_creative_sits_beside_a_plan_post_and_does_not_count(): void
-    {
-        $this->actingAs($this->admin);
-
+        $this->actingAs($this->lead);
         Livewire::test(CreativeForm::class, ['clientId' => $this->client->id])
-            ->call('open', date: '2026-11-22')
-            ->assertSet('slotId', null)
-            ->set('title', 'إعلان عاجل')->set('design_link', 'https://figma.com/e')
-            ->call('submit')
+            ->call('open', id: $creative->id)
+            ->call('startEditing')
+            ->assertSee('حفظ وإرجاع للبصة الأخيرة')
+            ->set('caption', 'كابشن جديد')
+            ->call('save')
             ->assertHasNoErrors();
 
-        $extra = Creative::firstOrFail();
-        $this->assertTrue($extra->isExtra());
-        $this->assertSame('2026-11-22', $extra->date->toDateString());
+        $creative->refresh();
+        $this->assertSame(CreativeStatus::AwaitingApproval, $creative->status);
+        $this->assertSame('edited_after_approval', $creative->events()->first()->type);
+        $this->assertSame(1, UserNotification::where('user_id', $this->mod->id)->where('type', 'creative_unapproved')->count());
 
-        $this->awaiting($this->slot('2026-11-22'));
+        $creative->update(['status' => CreativeStatus::Published]);
+        $this->assertFalse($this->workflow()->canEdit($this->lead, $creative->fresh()));
+    }
+
+    public function test_lead_swaps_two_days_and_moves_one_to_an_extra_day(): void
+    {
+        $a = $this->writeContent($this->client, $this->slot('2026-11-22'), data: ['title' => 'أ']);
+        $b = $this->finalLook($this->client, $this->slot('2026-11-25'), data: ['title' => 'ب'])->content;
+        $contents = app(ContentWorkflow::class);
+
+        $contents->move($a, $this->lead, $this->slot('2026-11-25'));
+        $a->refresh();
+        $b->refresh();
+        $this->assertSame('2026-11-25', $a->date->toDateString());
+        $this->assertSame('2026-11-22', $b->date->toDateString());
+        $this->assertSame($this->slot('2026-11-22')->id, $b->slot_id);
+        $this->assertSame('2026-11-22', $b->creative->date->toDateString()); // the creative follows its content
+        $this->assertSame($b->slot_id, $b->creative->slot_id);
+        $this->assertSame('moved', $a->events()->first()->type);
+        $this->assertGreaterThan(0, UserNotification::where('user_id', $this->dayDesigner->id)->where('type', 'content_moved')->count());
+
+        // To an empty plan day, then an extra day.
+        $contents->move($a, $this->lead, $this->slot('2026-11-28'));
+        $this->assertSame('2026-11-28', $a->fresh()->date->toDateString());
+        $contents->move($a->fresh(), $this->lead, null, CarbonImmutable::parse('2026-11-30'));
+        $a->refresh();
+        $this->assertTrue($a->isExtra());
+        $this->assertSame('2026-11-30', $a->date->toDateString());
+
+        // Only the Lead moves, and published days stay put.
+        try {
+            $contents->move($a, $this->dayWriter, $this->slot('2026-11-28'));
+            $this->fail('Only the Lead moves days.');
+        } catch (\Symfony\Component\HttpKernel\Exception\HttpException) {
+        }
+        $b->creative->update(['status' => CreativeStatus::Published]);
+        $this->expectException(ValidationException::class);
+        $contents->move($a->fresh(), $this->lead, $this->slot('2026-11-22'));
+    }
+
+    public function test_lead_moves_from_the_client_page(): void
+    {
+        $a = $this->writeContent($this->client, $this->slot('2026-11-22'));
+        $this->actingAs($this->lead);
+
+        Livewire::test(Show::class, ['client' => $this->client])
+            ->call('openContent', $a->id)
+            ->assertSet('showItem', true)
+            ->set('moving', true)
+            ->assertSee('فاضي')
+            ->set('moveTarget', 'slot:'.$this->slot('2026-11-25')->id)
+            ->call('moveItem')
+            ->assertHasNoErrors();
+
+        $this->assertSame('2026-11-25', $a->fresh()->date->toDateString());
+    }
+
+    public function test_lead_requests_a_content_that_becomes_the_writers_task(): void
+    {
+        $this->actingAs($this->lead);
+        Livewire::test(Show::class, ['client' => $this->client])
+            ->call('addOnDay', '2026-11-22')
+            ->assertSet('showRequest', true)
+            ->assertSet('requestWriterId', $this->dayWriter->id)
+            ->call('saveRequest')
+            ->assertHasErrors(['title', 'brief'])
+            ->set('requestTitle', 'إعلان الجمعة البيضاء')
+            ->set('requestBrief', 'خصم 30% على كل حاجة')
+            ->set('requestDesignerId', $this->dayDesigner->id)
+            ->call('saveRequest')
+            ->assertHasNoErrors();
+
+        $content = Content::firstOrFail();
+        $this->assertSame(ContentStatus::Requested, $content->status);
+        $this->assertTrue($content->isExtra());
+        $this->assertSame($this->dayDesigner->id, $content->designer_id);
+        $this->assertSame(1, UserNotification::where('user_id', $this->dayWriter->id)->where('type', 'content_requested')->count());
+
+        // The writer writes it → it goes to the Lead, then the chosen Designer.
+        $contents = app(ContentWorkflow::class);
+        $this->assertTrue($contents->canEdit($this->dayWriter, $content));
+        $contents->update($content, $this->dayWriter, ['body' => 'الكابشن', 'title' => 'إعلان الجمعة البيضاء', 'type' => 'graphic']);
+        $this->assertSame(ContentStatus::AwaitingApproval, $content->fresh()->status);
+        $contents->approve($content->fresh(), $this->lead);
+        $this->assertSame($this->dayDesigner->id, $content->fresh()->designer_id);
+    }
+
+    public function test_extra_day_sits_beside_a_plan_post_and_does_not_count(): void
+    {
+        $this->approvedCreative($this->client, $this->slot('2026-11-22'));
+        $extra = $this->approvedCreative($this->client, null, '2026-11-22', ['title' => 'إعلان عاجل']);
+        $this->assertTrue($extra->isExtra());
 
         $p = app(ClientProgress::class)->forMonth($this->client);
         $this->assertSame(10, $p['planned']);
-        $this->assertSame(1, $p['awaiting']);
+        $this->assertSame(1, $p['approved']);
         $this->assertSame(1, $p['extras']);
-    }
-
-    public function test_rejection_needs_a_reason_and_admin_fixes_and_resubmits(): void
-    {
-        $creative = $this->awaiting();
-
-        try {
-            $this->workflow()->reject($creative, $this->lead, '  ');
-            $this->fail('Rejecting without a reason must fail.');
-        } catch (ValidationException) {
-        }
-
-        $this->workflow()->reject($creative, $this->lead, 'غيّر اللون');
-        $creative->refresh();
-        $this->assertSame(CreativeStatus::NeedsEdits, $creative->status);
-        $this->assertSame(1, UserNotification::where('user_id', $this->admin->id)->where('type', 'creative_rejected')->count());
-
-        $this->actingAs($this->admin);
-        Livewire::test(CreativeForm::class, ['clientId' => $this->client->id])
-            ->call('open', id: $creative->id)
-            ->assertSee('غيّر اللون')
-            ->assertSee('إرسال للموافقة تاني')
-            ->set('design_link', 'https://figma.com/v2')
-            ->call('submit')
-            ->assertHasNoErrors();
-
-        $creative->refresh();
-        $this->assertSame(CreativeStatus::AwaitingApproval, $creative->status);
-        $this->assertSame('resubmitted', $creative->events()->first()->type);
-        $this->assertSame('غيّر اللون', $creative->events()->where('type', 'rejected')->first()->note);
-    }
-
-    public function test_editing_an_approved_creative_sends_it_back_and_tells_moderators(): void
-    {
-        $creative = $this->workflow()->approve($this->awaiting(), $this->lead);
-        $this->assertSame(1, UserNotification::where('user_id', $this->mod->id)->where('type', 'creative_approved')->count());
-
-        $this->actingAs($this->admin);
-        $form = Livewire::test(CreativeForm::class, ['clientId' => $this->client->id])->call('open', id: $creative->id)
-            ->assertSee('حفظ وإرجاع للموافقة');
-
-        // Saving without changes keeps it approved.
-        $form->call('save');
-        $this->assertSame(CreativeStatus::Approved, $creative->fresh()->status);
-
-        Livewire::test(CreativeForm::class, ['clientId' => $this->client->id])->call('open', id: $creative->id)
-            ->set('caption', 'كابشن جديد')->call('save')->assertHasNoErrors();
-
-        $creative->refresh();
-        $this->assertSame(CreativeStatus::AwaitingApproval, $creative->status);
-        $this->assertNull($creative->approved_by);
-        $this->assertSame('edited_after_approval', $creative->events()->first()->type);
-        $this->assertSame(1, UserNotification::where('user_id', $this->mod->id)->where('type', 'creative_unapproved')->count());
-        $this->assertSame(2, UserNotification::where('user_id', $this->lead->id)->where('type', 'creative_submitted')->count());
-    }
-
-    public function test_only_drafts_are_deleted_and_published_is_read_only(): void
-    {
-        $draft = $this->workflow()->create($this->client, $this->admin, ['title' => 'x'], $this->slot('2026-11-25'));
-        $sent = $this->awaiting();
-
-        $this->actingAs($this->admin);
-        Livewire::test(CreativeForm::class, ['clientId' => $this->client->id])->call('open', id: $sent->id)->call('delete')->assertForbidden();
-        Livewire::test(CreativeForm::class, ['clientId' => $this->client->id])->call('open', id: $draft->id)->call('delete')->assertHasNoErrors();
-        $this->assertNull(Creative::find($draft->id));
-        $this->assertNotNull(Creative::find($sent->id));
-
-        $sent->update(['status' => CreativeStatus::Published]);
-        $this->assertFalse($this->workflow()->canEdit($this->admin, $sent->fresh()));
-        Livewire::test(CreativeForm::class, ['clientId' => $this->client->id])
-            ->call('open', id: $sent->id)->assertDontSee('حفظ التعديلات')
-            ->set('title', 'x')->call('save')->assertForbidden();
     }
 
     public function test_progress_counts_statuses_and_flags_late_days(): void
@@ -254,28 +284,24 @@ class CreativesTest extends TestCase
         $p = app(ClientProgress::class)->forMonth($this->client);
         $this->assertSame('new', $p['status']);
 
-        $published = $this->workflow()->approve($this->awaiting($this->slot('2026-11-01')), $this->lead);
+        $published = $this->approvedCreative($this->client, $this->slot('2026-11-01'));
         $published->update(['status' => CreativeStatus::Published]);
-        $this->workflow()->approve($this->awaiting($this->slot('2026-11-19')), $this->lead);
-        $this->awaiting($this->slot('2026-11-22'));
-        $this->workflow()->create($this->client, $this->admin, ['title' => 'd'], $this->slot('2026-11-25'));
+        $this->approvedCreative($this->client, $this->slot('2026-11-19'));
+        $this->finalLook($this->client, $this->slot('2026-11-22'));
 
         $p = app(ClientProgress::class)->forMonth($this->client);
         $this->assertSame([1, 1, 1, 7, 10], [$p['published'], $p['approved'], $p['awaiting'], $p['empty'], $p['percent']]);
         $this->assertSame(5, $p['late']); // 4, 7, 10, 13, 16
         $this->assertSame('late', $p['status']);
-
-        $this->assertTrue(Creative::where('date', '2026-11-25')->first()->isLate() === false);
-        $this->assertTrue(Creative::where('date', '2026-11-19')->first()->isAtRisk() === false); // approved
     }
 
-    public function test_plan_change_keeps_days_that_have_creatives_and_tops_up(): void
+    public function test_plan_change_keeps_days_that_have_content_and_tops_up(): void
     {
         $dec = CarbonImmutable::parse('2026-12-01');
         $scheduler = app(PlanScheduler::class);
         $scheduler->ensureMonth($this->client, $dec);
         $kept = $this->client->slots()->where('month', '2026-12-01')->orderBy('date')->get()[1]; // Dec 4
-        $this->workflow()->create($this->client, $this->admin, ['title' => 'ahead'], $kept);
+        $this->writeContent($this->client, $kept);
 
         $scheduler->changePlan($this->client->fresh(), 5, null, $this->lead);
         $client = $this->client->fresh();
@@ -284,8 +310,7 @@ class CreativesTest extends TestCase
         $dates = $client->slots()->where('month', '2026-12-01')->pluck('date')->map->toDateString()->all();
         $this->assertCount(5, $dates);
         $this->assertContains('2026-12-04', $dates);
-        $this->assertNotNull($kept->fresh()->creative);
-        $this->assertSame(count($dates), count(array_unique($dates)));
+        $this->assertNotNull($kept->fresh()->content);
     }
 
     public function test_top_up_drops_the_closest_ideal_days(): void
@@ -295,17 +320,21 @@ class CreativesTest extends TestCase
         $this->assertSame(['2026-12-07', '2026-12-19', '2026-12-25'], array_map(fn ($d) => $d->toDateString(), $days));
     }
 
-    public function test_client_page_shows_creatives_list_and_opens_from_notification_link(): void
+    public function test_client_page_shows_days_and_opens_from_notification_link(): void
     {
-        $creative = $this->awaiting();
-        $this->actingAs($this->admin);
+        $creative = $this->finalLook($this->client, $this->slot());
+        $this->writeContent($this->client, $this->slot('2026-11-25'), data: ['title' => 'لسه في الكونتنت']);
+        $this->actingAs($this->lead);
 
         Livewire::test(Show::class, ['client' => $this->client])
             ->assertSee('عرض الجمعة')
-            ->assertSee('كرييتف إضافي')
+            ->assertSee('اطلب كونتنت إضافي')
             ->call('setView', 'list')
-            ->call('setListStatus', 'awaiting_approval')
+            ->call('setListStatus', 'final_look')
             ->assertSee('عرض الجمعة')
+            ->assertDontSee('لسه في الكونتنت')
+            ->call('setListStatus', 'writing')
+            ->assertSee('لسه في الكونتنت')
             ->call('setListStatus', 'empty')
             ->assertDontSee('عرض الجمعة');
 
@@ -315,41 +344,19 @@ class CreativesTest extends TestCase
             ->test(Show::class, ['client' => $this->client])
             ->assertDispatched('open-creative', id: $creative->id);
 
+        // Moderators see the days but only open what is ready to publish.
         $this->actingAs($this->mod);
-        Livewire::test(Show::class, ['client' => $this->client])->assertSee('عرض الجمعة')->assertDontSee('كرييتف إضافي')->assertDontSee('slotId:', false);
+        Livewire::test(Show::class, ['client' => $this->client])
+            ->assertSee('عرض الجمعة')
+            ->assertDontSee('اطلب كونتنت')
+            ->call('openContent', $creative->content_id)
+            ->assertForbidden();
     }
 
-    public function test_plan_slots_without_creatives_are_unused(): void
+    public function test_plan_slots_with_content_are_not_unused(): void
     {
-        $this->workflow()->create($this->client, $this->admin, ['title' => 'x'], $this->slot());
+        $this->writeContent($this->client, $this->slot());
         $this->assertSame(9, $this->client->slots()->unused()->count());
-    }
-
-    public function test_admin_with_unfinished_creatives_must_hand_them_over_before_deactivation(): void
-    {
-        $other = User::factory()->admin()->create();
-        $this->client->members()->attach($other->id); // so the "only admin" rule is not what blocks
-        $creative = $this->awaiting();
-        $done = $this->workflow()->approve($this->awaiting($this->slot('2026-11-25')), $this->lead);
-
-        $this->actingAs($this->lead);
-        $page = Livewire::test(UsersIndex::class)
-            ->call('confirmDeactivate', $this->admin->id)
-            ->assertSet('openWork', ['كرييتف واحد لسه ما خلصش'])
-            ->call('deactivate');
-        $this->assertTrue($this->admin->fresh()->active);
-
-        $page->call('reassign', 'admin')->assertHasErrors('reassignTo.admin')
-            ->set('reassignTo.admin', $this->mod->id)->call('reassign', 'admin')->assertHasErrors('reassignTo.admin')
-            ->set('reassignTo.admin', $other->id)->call('reassign', 'admin')->assertHasNoErrors()
-            ->assertSet('openWork', [])
-            ->call('deactivate');
-
-        $this->assertFalse($this->admin->fresh()->active);
-        $this->assertSame($other->id, $creative->fresh()->admin_id);
-        $this->assertSame($this->admin->id, $done->fresh()->admin_id); // approved work stays put
-        $this->assertSame('reassigned', $creative->events()->first()->type);
-        $this->assertSame(1, UserNotification::where('user_id', $other->id)->where('type', 'work_reassigned')->count());
     }
 
     public function test_reassign_adds_the_new_person_to_sole_clients(): void
