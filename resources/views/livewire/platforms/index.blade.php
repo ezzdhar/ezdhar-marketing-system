@@ -24,6 +24,7 @@
                     <p @class(['flex-1 text-sm font-semibold', 'text-ink' => $platform->active, 'text-ink-muted line-through' => ! $platform->active])>{{ $platform->name }}</p>
                     @unless ($platform->active)<x-badge>موقوفة</x-badge>@endunless
                     <x-button variant="ghost" size="sm" icon="pencil" wire:click="startEdit({{ $platform->id }})" aria-label="تعديل {{ $platform->name }}"><span class="hidden sm:inline">تعديل</span></x-button>
+                    <button type="button" wire:click="confirmDelete({{ $platform->id }})" class="rounded-lg p-2 text-danger-dark hover:bg-danger-light" aria-label="مسح {{ $platform->name }}" title="مسح"><x-lucide-trash-2 class="size-4" /></button>
                     <button type="button" role="switch" aria-checked="{{ $platform->active ? 'true' : 'false' }}" aria-label="{{ $platform->active ? 'إيقاف' : 'تفعيل' }} {{ $platform->name }}"
                             wire:click="toggle({{ $platform->id }})"
                             @class(['relative h-6 w-11 shrink-0 rounded-full transition', 'bg-brand' => $platform->active, 'bg-ink-light-active' => ! $platform->active])>
@@ -33,4 +34,23 @@
             </li>
         @endforeach
     </ul>
+
+    <x-modal wire:model="showDelete" title="مسح المنصة" maxWidth="max-w-lg">
+        @if ($showDelete && ($d = $this->deleting))
+            <div class="space-y-5">
+                <p class="text-sm leading-relaxed text-ink-dark">هتتمسح <b>{{ $d['platform']->name }}</b> من قايمة المنصات نهائيًا.</p>
+                @if ($d['clients']->isNotEmpty())
+                    <div class="rounded-xl bg-danger-light p-4 text-sm text-danger-darker">
+                        <p class="mb-2 font-semibold">هتتشال كمان من {{ $d['clients']->count() }} عميل، مع لينك الصفحة بتاعتها عندهم:</p>
+                        <p>{{ $d['clients']->implode('، ') }}</p>
+                    </div>
+                    <p class="text-xs text-ink-soft">لو عايز العملاء دول يفضلوا عليها، اعمل "إيقاف" بدل المسح.</p>
+                @endif
+                <div class="flex gap-3">
+                    <x-button variant="danger" icon="trash-2" wire:click="delete" loading="delete">مسح نهائي</x-button>
+                    <x-button variant="neutral" x-on:click="open = false">إلغاء</x-button>
+                </div>
+            </div>
+        @endif
+    </x-modal>
 </div>

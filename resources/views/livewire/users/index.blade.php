@@ -201,4 +201,20 @@
             </div>
         @endif
     </x-modal>
+
+    {{-- Delete (deactivated accounts only) --}}
+    <x-modal wire:model="showDeleteUser" title="مسح الحساب نهائيًا" maxWidth="max-w-lg">
+        @if ($showDeleteUser && ($du = \App\Models\User::find($deleteUserId)))
+            <div class="space-y-5">
+                <div class="rounded-xl bg-danger-light p-4 text-sm leading-relaxed text-danger-darker">
+                    هيتمسح حساب <b>{{ $du->name }}</b> ({{ $du->email }}) نهائيًا. <b>المسح ده مينفعش يرجع.</b>
+                </div>
+                <p class="text-sm text-ink-dark">شغله اللي اتعمل (الكرييتفس والديزاينات والكونتنت) هيفضل موجود، وفي السجل هيظهر مكان اسمه "حساب اتمسح".</p>
+                <div class="flex gap-3">
+                    <x-button variant="danger" icon="trash-2" wire:click="deleteUser" loading="deleteUser">مسح نهائي</x-button>
+                    <x-button variant="neutral" x-on:click="open = false">إلغاء</x-button>
+                </div>
+            </div>
+        @endif
+    </x-modal>
 </div>

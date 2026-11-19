@@ -9,7 +9,8 @@ use Livewire\Component;
 
 /**
  * Lead-only: the social platforms the agency works on. Clients pick from the active ones.
- * Platforms are switched off rather than deleted, so past clients and creatives keep their history.
+ * A platform can be switched off (clients keep it) or deleted: deleting removes it from every
+ * client that uses it, with its page link there.
  */
 class Index extends Component
 {
@@ -18,6 +19,10 @@ class Index extends Component
     public ?int $editingId = null;
 
     public string $editingName = '';
+
+    public ?int $deletingId = null;
+
+    public bool $showDelete = false;
 
     public function boot(): void
     {
@@ -62,6 +67,38 @@ class Index extends Component
         $platform->update(['active' => ! $platform->active]);
         unset($this->platforms);
         $this->dispatch('toast', message: $platform->active ? 'تم تفعيل '.$platform->name : 'تم إيقاف '.$platform->name);
+    }
+
+    public function confirmDelete(int $id): void
+    {
+        $this->deletingId = Platform::findOrFail($id)->id;
+        unset($this->deleting);
+        $this->showDelete = true;
+    }
+
+    /** @return array{platform: Platform, clients: \Illuminate\Support\Collection}|null */
+    #[Computed]
+    public function deleting(): ?array
+    {
+        $platform = $this->deletingId ? Platform::find($this->deletingId) : null;
+
+        return $platform ? [
+            'platform' => $platform,
+            'clients' => \App\Models\Client::whereHas('platforms', fn ($q) => $q->whereKey($platform->id))->orderBy('name')->pluck('name'),
+        ] : null;
+    }
+
+    public function delete(): void
+    {
+        $platform = Platform::findOrFail($this->deletingId);
+        \Illuminate\Support\Facades\DB::transaction(function () use ($platform) {
+            \Illuminate\Support\Facades\DB::table('client_platform')->where('platform_id', $platform->id)->delete();
+            $platform->delete();
+        });
+
+        $this->reset('deletingId', 'showDelete');
+        unset($this->platforms, $this->deleting);
+        $this->dispatch('toast', message: 'اتمسحت '.$platform->name);
     }
 
     public function move(int $id, string $direction): void

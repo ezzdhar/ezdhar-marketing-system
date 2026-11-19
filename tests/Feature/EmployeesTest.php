@@ -182,4 +182,46 @@ class EmployeesTest extends TestCase
         Livewire::test(\App\Livewire\Publishing\Index::class)->assertSet('clientFilter', '')
             ->tap(fn ($c) => $this->assertSame([$b->id => 'عميل ب'], $c->instance()->clientOptions()->all()));
     }
+
+    public function test_an_employee_can_be_deleted_only_once_deactivated_and_their_work_stays(): void
+    {
+        $this->actingAs($lead = User::factory()->lead()->create());
+        $mona = User::factory()->admin()->create(['name' => 'منى']);
+        $client = \App\Models\Client::factory()->create();
+        $client->syncTeam(['admin' => [$mona->id]]);
+        $slot = \App\Models\Slot::create(['client_id' => $client->id, 'client_plan_id' => \App\Models\ClientPlan::create(['client_id' => $client->id, 'monthly_count' => 1, 'effective_month' => '2026-11-01', 'start_day' => 1])->id, 'month' => '2026-11-01', 'date' => '2026-11-20']);
+        $creative = app(\App\Services\CreativeWorkflow::class)->create($client, $mona, ['title' => 'بوست'], $slot);
+
+        // Active → refused.
+        Livewire::test(Index::class)->call('confirmDeleteUser', $mona->id)->assertSet('showDeleteUser', false);
+        $this->assertTrue($mona->fresh()->exists);
+
+        $mona->update(['active' => false]);
+        Livewire::test(Index::class)->call('confirmDeleteUser', $mona->id)->assertSet('showDeleteUser', true)->call('deleteUser');
+
+        $this->assertNull(User::find($mona->id));
+        $creative->refresh();
+        $this->assertNull($creative->admin_id);
+        $this->assertSame(1, $creative->events()->count());
+        $this->assertNull($creative->events()->first()->user_id);
+        $this->assertFalse($client->members()->whereKey($mona->id)->exists());
+    }
+
+    public function test_lead_deletes_a_platform_and_it_leaves_its_clients(): void
+    {
+        $this->seed();
+        $this->actingAs($lead = User::withRole('lead')->first());
+        $lead->update(['must_change_password' => false]);
+        $tiktok = \App\Models\Platform::where('name', 'TikTok')->first();
+        $client = \App\Models\Client::factory()->create(['name' => 'عميل']);
+        $client->platforms()->sync([$tiktok->id, \App\Models\Platform::where('name', 'Instagram')->value('id')]);
+
+        Livewire::test(\App\Livewire\Platforms\Index::class)
+            ->call('confirmDelete', $tiktok->id)
+            ->assertSee('عميل')
+            ->call('delete');
+
+        $this->assertNull(\App\Models\Platform::find($tiktok->id));
+        $this->assertSame(['Instagram'], $client->fresh()->platforms->pluck('name')->all());
+    }
 }

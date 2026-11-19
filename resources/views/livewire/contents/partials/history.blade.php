@@ -7,7 +7,7 @@
                 <li class="flex gap-3 text-xs" wire:key="cev-{{ $event->id }}">
                     <span @class(['mt-1.5 size-2 shrink-0 rounded-full', 'bg-danger' => $event->type === 'rejected', 'bg-brand' => $event->type !== 'rejected'])></span>
                     <div class="min-w-0">
-                        <p class="text-ink"><b>{{ $event->user?->name ?? 'النظام' }}</b> {{ $event->label() }}</p>
+                        <p class="text-ink"><b>{{ $event->user?->name ?? 'حساب اتمسح' }}</b> {{ $event->label() }}</p>
                         @if ($event->note)<p class="mt-0.5 whitespace-pre-line text-ink-dark">{{ $event->note }}</p>@endif
                         <p class="mt-0.5 text-ink-soft">{{ $event->created_at->timezone(config('app.timezone'))->translatedFormat('j F، g:i a') }}</p>
                     </div>

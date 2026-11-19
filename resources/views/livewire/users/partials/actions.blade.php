@@ -5,5 +5,6 @@
         <x-button variant="ghost" size="sm" icon="ban" class="!text-danger-dark hover:!bg-danger-light" wire:click="confirmDeactivate({{ $employee->id }})">إيقاف</x-button>
     @else
         <x-button variant="ghost" size="sm" icon="rotate-ccw" wire:click="activate({{ $employee->id }})">تفعيل</x-button>
+        <x-button variant="ghost" size="sm" icon="trash-2" class="!text-danger-dark hover:!bg-danger-light" wire:click="confirmDeleteUser({{ $employee->id }})">مسح</x-button>
     @endif
 </div>
