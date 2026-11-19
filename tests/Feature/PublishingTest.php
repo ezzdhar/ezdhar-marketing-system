@@ -39,7 +39,7 @@ class PublishingTest extends TestCase
         // Plan of 10 from Nov 1 → days 1, 4, 7, 10, 13, 16, 19, 22, 25, 28. Today is the 19th.
         CarbonImmutable::setTestNow('2026-11-19 10:00:00');
         $this->seed();
-        $this->lead = User::where('role', 'lead')->first();
+        $this->lead = User::withRole('lead')->first();
         $this->lead->update(['must_change_password' => false]);
         $this->admin = User::factory()->admin()->create(['name' => 'منى علي']);
         $this->mod = User::factory()->moderator()->create(['name' => 'سارة']);

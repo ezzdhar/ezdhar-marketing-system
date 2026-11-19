@@ -172,9 +172,9 @@ class DesignWorkflow
 
     private function notifyLead(Design $design, User $by, bool $again): void
     {
-        if ($lead = $this->notifier->lead()) {
+        if (($leads = $this->notifier->leads())->isNotEmpty()) {
             $this->notifier->send(
-                $lead,
+                $leads,
                 'design_submitted',
                 $by->name.($again ? ' عدّل وبعت تاني ' : ' رفع ديزاين ').'"'.$design->title.'" ('.$design->client->name.') للموافقة',
                 route('designs.index', ['design' => $design->id]),

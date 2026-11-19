@@ -265,9 +265,8 @@ class CreativeWorkflow
     public function canPublish(User $user, Creative $creative): bool
     {
         return $creative->status === S::Approved
-            && $user->isModerator() && $user->active
             && ! $creative->client->isArchived()
-            && $creative->client->members()->whereKey($user->id)->exists();
+            && $creative->client->hasMember($user, \App\Enums\Role::Moderator);
     }
 
     /**
@@ -287,7 +286,7 @@ class CreativeWorkflow
             $this->log($creative, $by, 'published', S::Approved, S::Published);
 
             $title = $by->name.' نشر "'.$creative->title.'" ('.$creative->client->name.')';
-            $recipients = collect([$creative->admin, $this->notifier->lead()])->filter()->unique('id');
+            $recipients = $this->notifier->leads()->push($creative->admin)->filter()->unique('id');
             $this->notifier->send($recipients, 'creative_published', $title, $this->url($creative));
 
             return $creative;
@@ -379,13 +378,8 @@ class CreativeWorkflow
 
     private function notifyLeadSubmitted(Creative $creative, User $by, bool $again): void
     {
-        $lead = $this->notifier->lead();
-        if (! $lead) {
-            return;
-        }
-
         $this->notifier->send(
-            $lead,
+            $this->notifier->leads(),
             'creative_submitted',
             $by->name.($again ? ' بعت تاني ' : ' بعت ').'"'.$creative->title.'" ('.$creative->client->name.') للموافقة',
             route('approvals.index', ['creative' => $creative->id]),

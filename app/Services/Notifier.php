@@ -35,8 +35,9 @@ class Notifier
         }
     }
 
-    public function lead(): ?User
+    /** All active Team Leaders: there can be more than one, and each one gets the Lead's notices. */
+    public function leads()
     {
-        return User::where('role', 'lead')->first();
+        return User::withRole('lead')->active()->get();
     }
 }

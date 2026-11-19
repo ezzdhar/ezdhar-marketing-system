@@ -33,7 +33,7 @@ class EmployeesTest extends TestCase
 
         Livewire::test(Index::class)
             ->call('create')
-            ->set('name', 'لؤلؤة جمال')->set('email', 'Lulu@Example.com')->set('role', 'admin')->set('password', 'temp-1234')
+            ->set('name', 'لؤلؤة جمال')->set('email', 'Lulu@Example.com')->set('roles', ['admin'])->set('password', 'temp-1234')
             ->call('save')
             ->assertHasNoErrors();
 
@@ -43,15 +43,65 @@ class EmployeesTest extends TestCase
         $this->assertTrue(Hash::check('temp-1234', $user->password));
     }
 
-    public function test_lead_cannot_create_another_lead(): void
+    public function test_lead_creates_another_lead_and_lead_stands_alone(): void
     {
-        $this->actingAs(User::factory()->lead()->create());
+        $this->actingAs($khloud = User::factory()->lead()->create());
+
+        // Team Leader can't be combined with other roles.
+        Livewire::test(Index::class)
+            ->call('create')
+            ->set('name', 'X')->set('email', 'x@example.com')->set('roles', ['lead', 'admin'])->set('password', 'temp-1234')
+            ->call('save')
+            ->assertHasErrors('roles');
+
+        // Picking Team Leader in the form clears the other roles.
+        Livewire::test(Index::class)->call('create')->call('toggleRole', 'lead')->assertSet('roles', ['lead']);
 
         Livewire::test(Index::class)
             ->call('create')
-            ->set('name', 'X')->set('email', 'x@example.com')->set('role', 'lead')->set('password', 'temp-1234')
+            ->set('name', 'سارة')->set('email', 'sara@example.com')->set('roles', ['lead'])->set('password', 'temp-1234')
             ->call('save')
-            ->assertHasErrors('role');
+            ->assertHasNoErrors();
+        $sara = User::where('email', 'sara@example.com')->first();
+        $this->assertTrue($sara->isLead());
+
+        // Both reach the Lead pages, and both get the Lead's notifications.
+        $this->actingAs($sara->forceFill(['must_change_password' => false]))->get(route('dashboard'))->assertOk();
+        $this->assertCount(2, app(\App\Services\Notifier::class)->leads());
+
+        // The last active Team Leader can't be deactivated.
+        $this->actingAs($khloud);
+        Livewire::test(Index::class)->call('confirmDeactivate', $sara->id)->assertSet('openWork', [])->call('deactivate');
+        $this->assertFalse($sara->fresh()->active);
+        $this->actingAs($sara->fresh());
+    }
+
+    public function test_employee_can_hold_several_roles_and_a_removed_role_hands_over_its_work(): void
+    {
+        $this->actingAs(User::factory()->lead()->create());
+        $mona = User::factory()->admin()->create(['name' => 'منى']);
+        $other = User::factory()->admin()->create(['name' => 'تانية']);
+        $client = \App\Models\Client::factory()->create();
+        $client->syncTeam(['admin' => [$mona->id]]);
+
+        // Add Moderator next to Admin.
+        Livewire::test(Index::class)->call('edit', $mona->id)->call('toggleRole', 'moderator')->call('save')->assertHasNoErrors();
+        $mona = $mona->fresh();
+        $this->assertTrue($mona->isAdmin() && $mona->isModerator());
+        $this->assertSame(['clients.index', 'approvals.index', 'designs.index', 'publishing.index'], array_column(\App\Support\Navigation::for($mona), 'route'));
+
+        // Remove Admin: she is the only Admin on the client → handover first.
+        $page = Livewire::test(Index::class)->call('edit', $mona->id)->set('roles', ['moderator'])->call('save')
+            ->assertHasErrors('handover')
+            ->assertSet('handoverNeeded.admin.candidates', [$other->id => $other->name]);
+        $this->assertTrue($mona->fresh()->isAdmin());
+
+        $page->set('handover.admin', $other->id)->call('save')->assertHasNoErrors();
+        $mona = $mona->fresh();
+        $this->assertFalse($mona->isAdmin());
+        $this->assertTrue($mona->isModerator());
+        $this->assertTrue($client->hasAdmin($other));
+        $this->assertFalse($client->membersAs(\App\Enums\Role::Admin)->whereKey($mona->id)->exists());
     }
 
     public function test_duplicate_email_is_rejected(): void
@@ -107,5 +157,29 @@ class EmployeesTest extends TestCase
         }
 
         $this->assertTrue($lead->fresh()->active);
+    }
+
+    public function test_roles_are_assigned_per_client(): void
+    {
+        $lead = User::factory()->lead()->create();
+        $mona = User::factory()->create(['name' => 'منى', 'roles' => ['admin', 'moderator']]);
+        [$a, $b] = [\App\Models\Client::factory()->create(['name' => 'عميل أ']), \App\Models\Client::factory()->create(['name' => 'عميل ب'])];
+        $a->syncTeam(['admin' => [$mona->id]]);
+        $b->syncTeam(['moderator' => [$mona->id]]);
+
+        $this->assertTrue($a->hasAdmin($mona));
+        $this->assertFalse($b->hasAdmin($mona));
+        $this->assertTrue($b->hasMember($mona, \App\Enums\Role::Moderator));
+        $this->assertFalse(app(\App\Services\CreativeWorkflow::class)->canCreate($mona, $b));
+
+        // The client form shows her under the right role on each client.
+        $this->actingAs($lead);
+        Livewire::test(\App\Livewire\Clients\ClientForm::class)->call('open', $a->id)->assertSet('adminIds', [$mona->id])->assertSet('moderatorIds', []);
+        Livewire::test(\App\Livewire\Clients\ClientForm::class)->call('open', $b->id)->assertSet('adminIds', [])->assertSet('moderatorIds', [$mona->id]);
+
+        // Her publishing queue covers only the client she moderates.
+        $this->actingAs($mona);
+        Livewire::test(\App\Livewire\Publishing\Index::class)->assertSet('clientFilter', '')
+            ->tap(fn ($c) => $this->assertSame([$b->id => 'عميل ب'], $c->instance()->clientOptions()->all()));
     }
 }

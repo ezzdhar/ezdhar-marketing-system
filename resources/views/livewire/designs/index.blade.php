@@ -23,6 +23,15 @@
         </x-slot:actions>
     </x-page-header>
 
+    @if (count($this->views()) > 1)
+        <div class="mb-6 flex flex-wrap items-center gap-2 text-sm">
+            <span class="text-ink-soft">بتشتغل هنا كـ</span>
+            @foreach ($this->views() as $key => $label)
+                <button type="button" wire:click="setView('{{ $key }}')" @class(['rounded-full border px-3.5 py-1 transition', 'border-brand bg-brand-light font-semibold text-brand-dark' => $role === $key, 'border-ink-light-active bg-white text-ink-dark-active hover:bg-ink-light' => $role !== $key])>{{ $label }}</button>
+            @endforeach
+        </div>
+    @endif
+
     {{-- Designer: their brands and files --}}
     @if ($role === 'designer')
         @if ($this->brands->isEmpty())

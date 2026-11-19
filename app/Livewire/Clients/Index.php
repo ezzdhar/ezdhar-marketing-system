@@ -16,7 +16,7 @@ class Index extends Component
     /** Designers work from the designs bank only. */
     public function boot(): void
     {
-        abort_if(auth()->user()?->isDesigner(), 403);
+        abort_unless(auth()->user()?->hasRole('lead', 'admin', 'moderator'), 403);
     }
 
     #[Url]

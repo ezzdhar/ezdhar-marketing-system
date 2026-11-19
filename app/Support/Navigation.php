@@ -8,10 +8,27 @@ use App\Models\User;
 /** Sidebar items per role, in the order shown in the Figma design. */
 class Navigation
 {
-    /** @return list<array{label: string, route: string, icon: string}> */
+    /**
+     * Items of all the user's roles, main role first, without repeats.
+     *
+     * @return list<array{label: string, route: string, icon: string}>
+     */
     public static function for(User $user): array
     {
-        return match ($user->role) {
+        $items = [];
+        foreach ($user->roleList() as $role) {
+            foreach (self::forRole($role) as $item) {
+                $items[$item['route']] ??= $item;
+            }
+        }
+
+        return array_values($items);
+    }
+
+    /** @return list<array{label: string, route: string, icon: string}> */
+    public static function forRole(Role $role): array
+    {
+        return match ($role) {
             Role::Lead => [
                 ['label' => 'الرئيسية', 'route' => 'dashboard', 'icon' => 'layout-grid'],
                 ['label' => 'العملاء', 'route' => 'clients.index', 'icon' => 'users-round'],
@@ -38,6 +55,6 @@ class Navigation
     /** Where each role lands after logging in. */
     public static function homeRoute(User $user): string
     {
-        return self::for($user)[0]['route'];
+        return self::for($user)[0]['route'] ?? 'profile';
     }
 }

@@ -178,10 +178,10 @@ class LeadDashboard
         foreach ($clients as $client) {
             $missing = [];
             $team = $client->members->where('active', true);
-            if ($team->where('role', Role::Admin)->isEmpty()) {
+            if ($team->filter(fn ($m) => $m->pivot->role === Role::Admin->value)->isEmpty()) {
                 $missing[] = 'أدمن';
             }
-            if ($team->where('role', Role::Moderator)->isEmpty()) {
+            if ($team->filter(fn ($m) => $m->pivot->role === Role::Moderator->value)->isEmpty()) {
                 $missing[] = 'مودريتور';
             }
             if ($client->platforms->isEmpty()) {

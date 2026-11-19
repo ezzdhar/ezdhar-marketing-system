@@ -20,7 +20,7 @@ class UserFactory extends Factory
             'name' => fake()->name(),
             'email' => fake()->unique()->safeEmail(),
             'password' => static::$password ??= Hash::make('password'),
-            'role' => Role::Admin,
+            'roles' => [Role::Admin],
             'active' => true,
             'must_change_password' => false,
             'remember_token' => Str::random(10),
@@ -29,22 +29,22 @@ class UserFactory extends Factory
 
     public function lead(): static
     {
-        return $this->state(['role' => Role::Lead]);
+        return $this->state(['roles' => [Role::Lead]]);
     }
 
     public function admin(): static
     {
-        return $this->state(['role' => Role::Admin]);
+        return $this->state(['roles' => [Role::Admin]]);
     }
 
     public function moderator(): static
     {
-        return $this->state(['role' => Role::Moderator]);
+        return $this->state(['roles' => [Role::Moderator]]);
     }
 
     public function designer(string $specialty = 'graphic'): static
     {
-        return $this->state(['role' => Role::Designer, 'specialty' => $specialty]);
+        return $this->state(['roles' => [Role::Designer], 'specialty' => $specialty]);
     }
 
     public function inactive(): static

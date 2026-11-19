@@ -69,9 +69,10 @@ class ClientForm extends Component
                 $this->{$key} = (string) $client->{$key};
             }
             $this->platformIds = $client->platforms->pluck('id')->all();
-            $this->adminIds = $client->members->where('role', Role::Admin)->pluck('id')->values()->all();
-            $this->moderatorIds = $client->members->where('role', Role::Moderator)->pluck('id')->values()->all();
-            $this->designerIds = $client->members->where('role', Role::Designer)->pluck('id')->values()->all();
+            $as = fn (Role $r) => $client->members->filter(fn ($m) => $m->pivot->role === $r->value)->pluck('id')->values()->all();
+            $this->adminIds = $as(Role::Admin);
+            $this->moderatorIds = $as(Role::Moderator);
+            $this->designerIds = $as(Role::Designer);
         } else {
             $this->start_date = PlanScheduler::currentMonth()->addMonth()->toDateString();
         }
@@ -90,19 +91,19 @@ class ClientForm extends Component
     #[Computed]
     public function admins()
     {
-        return User::where('role', Role::Admin)->where(fn ($q) => $q->where('active', true)->orWhereIn('id', $this->adminIds))->orderBy('name')->get();
+        return User::withRole(Role::Admin)->where(fn ($q) => $q->where('active', true)->orWhereIn('id', $this->adminIds))->orderBy('name')->get();
     }
 
     #[Computed]
     public function moderators()
     {
-        return User::where('role', Role::Moderator)->where(fn ($q) => $q->where('active', true)->orWhereIn('id', $this->moderatorIds))->orderBy('name')->get();
+        return User::withRole(Role::Moderator)->where(fn ($q) => $q->where('active', true)->orWhereIn('id', $this->moderatorIds))->orderBy('name')->get();
     }
 
     #[Computed]
     public function designers()
     {
-        return User::where('role', Role::Designer)->where(fn ($q) => $q->where('active', true)->orWhereIn('id', $this->designerIds))->orderBy('name')->get();
+        return User::withRole(Role::Designer)->where(fn ($q) => $q->where('active', true)->orWhereIn('id', $this->designerIds))->orderBy('name')->get();
     }
 
     public function toggle(string $list, int $id): void
@@ -127,11 +128,11 @@ class ClientForm extends Component
             'platformIds' => ['required', 'array', 'min:1'],
             'platformIds.*' => ['integer', Rule::exists('platforms', 'id')],
             'adminIds' => ['array'],
-            'adminIds.*' => ['integer', Rule::exists('users', 'id')->where('role', Role::Admin->value)],
+            'adminIds.*' => ['integer', Rule::exists('user_roles', 'user_id')->where('role', Role::Admin->value)],
             'moderatorIds' => ['array'],
-            'moderatorIds.*' => ['integer', Rule::exists('users', 'id')->where('role', Role::Moderator->value)],
+            'moderatorIds.*' => ['integer', Rule::exists('user_roles', 'user_id')->where('role', Role::Moderator->value)],
             'designerIds' => ['array'],
-            'designerIds.*' => ['integer', Rule::exists('users', 'id')->where('role', Role::Designer->value)],
+            'designerIds.*' => ['integer', Rule::exists('user_roles', 'user_id')->where('role', Role::Designer->value)],
         ];
 
         if (! $this->clientId) {
@@ -187,7 +188,11 @@ class ClientForm extends Component
                 : tap(Client::findOrFail($this->clientId))->update($details);
 
             $client->platforms()->sync($this->platformIds);
-            $client->members()->sync([...$this->adminIds, ...$this->moderatorIds, ...$this->designerIds]);
+            $client->syncTeam([
+                Role::Admin->value => $this->adminIds,
+                Role::Moderator->value => $this->moderatorIds,
+                Role::Designer->value => $this->designerIds,
+            ]);
 
             if ($isNew) {
                 $scheduler->createInitialPlan($client, (int) $this->monthly_count, CarbonImmutable::parse($this->start_date), auth()->user());

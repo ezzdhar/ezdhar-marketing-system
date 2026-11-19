@@ -95,7 +95,7 @@
         <div class="card p-5">
             <h2 class="mb-4 text-base font-bold">الفريق</h2>
             @foreach (['admin' => 'الأدمنز', 'moderator' => 'المودريتورز', 'designer' => 'الديزاينرز'] as $role => $label)
-                @php($people = $client->members->filter(fn ($m) => $m->role->value === $role))
+                @php($people = $client->members->filter(fn ($m) => $m->pivot->role === $role))
                 @continue($role === 'designer' && $people->isEmpty())
                 <p class="mb-2 text-xs text-ink-dark">{{ $label }}</p>
                 <div class="mb-4 flex flex-wrap gap-2 last:mb-0">
