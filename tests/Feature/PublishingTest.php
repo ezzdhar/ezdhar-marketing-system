@@ -72,6 +72,12 @@ class PublishingTest extends TestCase
         return $this->workflow()->approve($c, $this->lead);
     }
 
+    /** @return array<int, string> a post link for every platform of the client */
+    private function links(?Client $client = null): array
+    {
+        return ($client ?? $this->client)->platforms()->pluck('platforms.id')->mapWithKeys(fn ($id) => [$id => 'https://instagram.com/p/'.$id])->all();
+    }
+
     public function test_only_moderators_open_the_publishing_page(): void
     {
         $this->actingAs($this->lead)->get(route('publishing.index'))->assertForbidden();
@@ -85,7 +91,7 @@ class PublishingTest extends TestCase
         $today = $this->approved('2026-11-19', 'بوست النهاردة');
         $late = $this->approved('2026-11-16', 'بوست متأخر');
         $upcoming = $this->approved('2026-11-22', 'بوست جاي');
-        $done = $this->workflow()->publish($this->approved('2026-11-13', 'بوست اتنشر'), $this->mod);
+        $done = $this->workflow()->publish($this->approved('2026-11-13', 'بوست اتنشر'), $this->mod, null, $this->links());
 
         // Not approved yet: not in the queue, but counted as pending today.
         $extra = $this->workflow()->create($this->client, $this->admin, ['title' => 'مناسبة', 'design_link' => 'https://figma.com/y'], null, CarbonImmutable::parse('2026-11-19'));
@@ -124,6 +130,13 @@ class PublishingTest extends TestCase
             ->call('open', $c->id)
             ->assertSet('showItem', true)
             ->assertSee('تم النشر')
+            // Every platform needs the link of the post.
+            ->call('publishCreative')
+            ->assertHasErrors(array_map(fn ($id) => 'postUrls.'.$id, array_keys($this->links())))
+            ->set('postUrls', [array_key_first($this->links()) => 'https://instagram.com/p/1'])
+            ->call('publishCreative')
+            ->assertHasErrors('postUrls.'.array_key_last($this->links()))
+            ->set('postUrls', $this->links())
             ->call('publishCreative')
             ->assertHasNoErrors()
             ->assertSet('showItem', false)
@@ -132,6 +145,11 @@ class PublishingTest extends TestCase
         $c->refresh();
         $this->assertSame(CreativeStatus::Published, $c->status);
         $this->assertSame($this->mod->id, $c->published_by);
+        $this->assertSame($this->links(), $c->posts()->pluck('url', 'platform_id')->all());
+
+        // The Lead sees the links on the creative.
+        Livewire::actingAs($this->lead)->test(CreativeForm::class, ['clientId' => $this->client->id])
+            ->call('open', $c->id)->assertSee('لينكات البوست بعد النشر')->assertSee('https://instagram.com/p/');
         $this->assertNotNull($c->published_at);
         $this->assertSame('published', $c->events()->first()->type);
         $this->assertTrue(UserNotification::where('user_id', $this->admin->id)->where('type', 'creative_published')->exists());
@@ -187,6 +205,7 @@ class PublishingTest extends TestCase
         Livewire::actingAs($this->mod)->test(CreativeForm::class, ['clientId' => $this->client->id])
             ->call('open', $c->id)
             ->assertSee('تم النشر')
+            ->set('postUrls', $this->links())
             ->call('publishCreative')
             ->assertHasNoErrors()
             ->assertSet('show', false)
@@ -197,7 +216,7 @@ class PublishingTest extends TestCase
 
     public function test_lead_undoes_publish_and_it_returns_to_the_moderator_queue(): void
     {
-        $c = $this->workflow()->publish($this->approved('2026-11-19', 'بوست'), $this->mod);
+        $c = $this->workflow()->publish($this->approved('2026-11-19', 'بوست'), $this->mod, null, $this->links());
 
         // Only the Lead.
         try {

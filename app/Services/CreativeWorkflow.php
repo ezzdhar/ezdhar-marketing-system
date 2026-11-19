@@ -272,22 +272,43 @@ class CreativeWorkflow
     }
 
     /**
-     * Approved → published, on all of the client's platforms at once.
+     * Approved → published, on all of the client's platforms at once. The Moderator gives the
+     * link of the post on every one of the client's platforms; the Lead can check them.
      *
      * @param  int|null  $seenVersion  version() when the Moderator opened it; refuses if it changed since
+     * @param  array<int, string>  $postUrls  platform id => link of the published post
      */
-    public function publish(Creative $creative, User $by, ?int $seenVersion = null): Creative
+    public function publish(Creative $creative, User $by, ?int $seenVersion = null, array $postUrls = []): Creative
     {
-        return DB::transaction(function () use ($creative, $by, $seenVersion) {
+        return DB::transaction(function () use ($creative, $by, $seenVersion, $postUrls) {
             $creative = $this->fresh($creative);
             $this->expect($creative, S::Approved);
             $this->authorize($this->canPublish($by, $creative));
             $this->expectVersion($creative, $seenVersion);
 
-            $creative->fill(['status' => S::Published, 'published_at' => now(), 'published_by' => $by->id])->save();
-            $this->log($creative, $by, 'published', S::Approved, S::Published);
+            $platforms = $creative->client->platforms()->get();
+            $urls = [];
+            $errors = [];
+            foreach ($platforms as $platform) {
+                $url = trim((string) ($postUrls[$platform->id] ?? ''));
+                if ($url === '' || ! filter_var($url, FILTER_VALIDATE_URL) || ! preg_match('#^https?://#i', $url)) {
+                    $errors['postUrls.'.$platform->id] = 'حط لينك البوست على '.$platform->name.' (يبدأ بـ https://).';
+                } else {
+                    $urls[$platform->id] = mb_substr($url, 0, 500);
+                }
+            }
+            if ($errors) {
+                throw ValidationException::withMessages($errors);
+            }
 
-            $title = $by->name.' نشر "'.$creative->title.'" ('.$creative->client->name.')';
+            $creative->fill(['status' => S::Published, 'published_at' => now(), 'published_by' => $by->id])->save();
+            $creative->posts()->delete();
+            foreach ($urls as $platformId => $url) {
+                $creative->posts()->create(['platform_id' => $platformId, 'url' => $url, 'user_id' => $by->id]);
+            }
+            $this->log($creative, $by, 'published', S::Approved, S::Published, $platforms->map(fn ($p) => $p->name.': '.$urls[$p->id])->implode("\n") ?: null);
+
+            $title = $by->name.' نشر "'.$creative->title.'" ('.$creative->client->name.')'.($urls ? '. لينكات البوست جوه الكرييتف.' : '');
             $recipients = $this->notifier->leads()->push($creative->admin)->filter()->unique('id');
             $this->notifier->send($recipients, 'creative_published', $title, $this->url($creative));
 

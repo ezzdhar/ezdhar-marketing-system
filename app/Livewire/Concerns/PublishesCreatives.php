@@ -19,6 +19,9 @@ trait PublishesCreatives
 
     public bool $unpublishing = false;
 
+    /** Link of the published post per platform: platform id => url. @var array<int|string, string> */
+    public array $postUrls = [];
+
     /** CreativeWorkflow::version() when the creative was opened, so publishing stale content is refused. */
     #[Locked]
     public ?int $publishVersion = null;
@@ -30,6 +33,8 @@ trait PublishesCreatives
     protected function startPublish(Creative $creative): void
     {
         $this->reset('unpublishNote', 'unpublishing');
+        // Links given before (e.g. published, then undone) are filled in again.
+        $this->postUrls = $creative->posts()->pluck('url', 'platform_id')->map(fn ($u) => (string) $u)->all();
         $this->publishVersion = app(CreativeWorkflow::class)->version($creative);
     }
 
@@ -52,7 +57,8 @@ trait PublishesCreatives
         $creative = $this->publishTarget();
         abort_unless($creative, 404);
 
-        $creative = $workflow->publish($creative, auth()->user(), $this->publishVersion);
+        $this->resetValidation();
+        $creative = $workflow->publish($creative, auth()->user(), $this->publishVersion, $this->postUrls);
         $this->afterPublish($creative, 'published');
     }
 
