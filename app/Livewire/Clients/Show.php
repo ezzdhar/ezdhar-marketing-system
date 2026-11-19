@@ -55,6 +55,12 @@ class Show extends Component
 
     public bool $showArchive = false;
 
+    /** Designers work from the designs bank only (Livewire actions bypass route middleware). */
+    public function boot(): void
+    {
+        abort_if(auth()->user()?->isDesigner(), 403);
+    }
+
     public function mount(Client $client): void
     {
         abort_unless($client->isVisibleTo(auth()->user()), 403);

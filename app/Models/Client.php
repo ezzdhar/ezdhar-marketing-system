@@ -46,6 +46,22 @@ class Client extends Model
         return $this->members()->where('role', Role::Moderator->value);
     }
 
+    public function designers(): BelongsToMany
+    {
+        return $this->members()->where('role', Role::Designer->value);
+    }
+
+    public function designs(): HasMany
+    {
+        return $this->hasMany(Design::class)->latest('id');
+    }
+
+    /** Designers assigned to this client may upload designs for it. */
+    public function hasDesigner(User $user): bool
+    {
+        return $user->isDesigner() && $user->active && $this->members()->whereKey($user->id)->exists();
+    }
+
     public function platforms(): BelongsToMany
     {
         return $this->belongsToMany(Platform::class)

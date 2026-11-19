@@ -1,5 +1,5 @@
 <div class="max-w-2xl space-y-6">
-    <x-page-header title="حسابي" subtitle="{{ auth()->user()->email }} · {{ auth()->user()->role->label() }}" />
+    <x-page-header title="حسابي" subtitle="{{ auth()->user()->email }} · {{ auth()->user()->roleTitle() }}" />
 
     <form wire:submit="saveName" class="card space-y-6 p-6 sm:p-8">
         <h2 class="text-base font-bold">البيانات</h2>

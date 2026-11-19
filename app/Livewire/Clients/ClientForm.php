@@ -48,6 +48,9 @@ class ClientForm extends Component
     /** @var list<int> */
     public array $moderatorIds = [];
 
+    /** @var list<int> */
+    public array $designerIds = [];
+
     public function boot(): void
     {
         abort_unless(auth()->user()?->isLead(), 403);
@@ -68,6 +71,7 @@ class ClientForm extends Component
             $this->platformIds = $client->platforms->pluck('id')->all();
             $this->adminIds = $client->members->where('role', Role::Admin)->pluck('id')->values()->all();
             $this->moderatorIds = $client->members->where('role', Role::Moderator)->pluck('id')->values()->all();
+            $this->designerIds = $client->members->where('role', Role::Designer)->pluck('id')->values()->all();
         } else {
             $this->start_date = PlanScheduler::currentMonth()->addMonth()->toDateString();
         }
@@ -95,9 +99,15 @@ class ClientForm extends Component
         return User::where('role', Role::Moderator)->where(fn ($q) => $q->where('active', true)->orWhereIn('id', $this->moderatorIds))->orderBy('name')->get();
     }
 
+    #[Computed]
+    public function designers()
+    {
+        return User::where('role', Role::Designer)->where(fn ($q) => $q->where('active', true)->orWhereIn('id', $this->designerIds))->orderBy('name')->get();
+    }
+
     public function toggle(string $list, int $id): void
     {
-        abort_unless(in_array($list, ['platformIds', 'adminIds', 'moderatorIds'], true), 400);
+        abort_unless(in_array($list, ['platformIds', 'adminIds', 'moderatorIds', 'designerIds'], true), 400);
         $this->{$list} = in_array($id, $this->{$list}, true)
             ? array_values(array_diff($this->{$list}, [$id]))
             : [...$this->{$list}, $id];
@@ -120,6 +130,8 @@ class ClientForm extends Component
             'adminIds.*' => ['integer', Rule::exists('users', 'id')->where('role', Role::Admin->value)],
             'moderatorIds' => ['array'],
             'moderatorIds.*' => ['integer', Rule::exists('users', 'id')->where('role', Role::Moderator->value)],
+            'designerIds' => ['array'],
+            'designerIds.*' => ['integer', Rule::exists('users', 'id')->where('role', Role::Designer->value)],
         ];
 
         if (! $this->clientId) {
@@ -175,7 +187,7 @@ class ClientForm extends Component
                 : tap(Client::findOrFail($this->clientId))->update($details);
 
             $client->platforms()->sync($this->platformIds);
-            $client->members()->sync([...$this->adminIds, ...$this->moderatorIds]);
+            $client->members()->sync([...$this->adminIds, ...$this->moderatorIds, ...$this->designerIds]);
 
             if ($isNew) {
                 $scheduler->createInitialPlan($client, (int) $this->monthly_count, CarbonImmutable::parse($this->start_date), auth()->user());

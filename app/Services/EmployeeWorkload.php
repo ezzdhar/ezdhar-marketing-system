@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\Client;
 use App\Models\Creative;
+use App\Models\Design;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
@@ -13,16 +14,24 @@ use InvalidArgumentException;
  * deactivating the account:
  *  - clients where they are the only active Admin / only active Moderator
  *  - an Admin's unfinished creatives (draft / awaiting approval / needs edits)
+ *  - a Designer's designs not approved yet (awaiting approval / needs edits).
+ *    A brand without a Designer is fine (Admins can add their own design links).
  */
 class EmployeeWorkload
 {
-    public function __construct(private Notifier $notifier, private CreativeWorkflow $workflow) {}
+    public function __construct(private Notifier $notifier, private CreativeWorkflow $workflow, private DesignWorkflow $designs) {}
 
     /** @return list<string> Human-readable lines describing open work. */
     public function openItems(User $user): array
     {
         if ($user->isLead()) {
             return [];
+        }
+
+        if ($user->isDesigner()) {
+            $open = Design::where('designer_id', $user->id)->open()->count();
+
+            return $open ? [$open === 1 ? 'ديزاين واحد لسه ما اتوافقش عليه' : $open.' ديزاينات لسه ما اتوافقش عليها'] : [];
         }
 
         $lines = $this->soleClients($user)
@@ -55,7 +64,9 @@ class EmployeeWorkload
      * Hand everything over: $to joins every active client $from is on, and takes $from's
      * unfinished creatives. $from stays listed on the clients until deactivated.
      *
-     * @return array{clients:int, creatives:int}
+     * A Designer's open designs move to $to the same way.
+     *
+     * @return array{clients:int, creatives:int, designs:int}
      */
     public function reassign(User $from, User $to, User $by): array
     {
@@ -81,15 +92,24 @@ class EmployeeWorkload
                 $this->workflow->log($creative, $by, 'reassigned', $creative->status, $creative->status, 'من '.$from->name.' إلى '.$to->name);
             }
 
-            if ($joined || $creatives->isNotEmpty()) {
+            $designs = $from->isDesigner()
+                ? Design::where('designer_id', $from->id)->open()->get()
+                : collect();
+            foreach ($designs as $design) {
+                $design->update(['designer_id' => $to->id]);
+                $this->designs->log($design, $by, 'reassigned', 'من '.$from->name.' إلى '.$to->name);
+            }
+
+            if ($joined || $creatives->isNotEmpty() || $designs->isNotEmpty()) {
                 $parts = array_filter([
                     $joined ? 'اتضافلك '.$joined.' عميل' : null,
                     $creatives->isNotEmpty() ? 'اتنقلك '.$creatives->count().' كرييتف' : null,
+                    $designs->isNotEmpty() ? 'اتنقلك '.$designs->count().' ديزاين' : null,
                 ]);
-                $this->notifier->send($to, 'work_reassigned', implode(' و', $parts).' كانوا مع '.$from->name, route('clients.index'));
+                $this->notifier->send($to, 'work_reassigned', implode(' و', $parts).' كانوا مع '.$from->name, route($to->isDesigner() ? 'designs.index' : 'clients.index'));
             }
 
-            return ['clients' => $joined, 'creatives' => $creatives->count()];
+            return ['clients' => $joined, 'creatives' => $creatives->count(), 'designs' => $designs->count()];
         });
     }
 

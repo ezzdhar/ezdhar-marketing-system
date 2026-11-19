@@ -48,7 +48,7 @@
                 <x-avatar :user="$user" />
                 <a href="{{ route('profile') }}" wire:navigate class="min-w-0 flex-1 rounded-lg hover:opacity-80">
                     <p class="truncate text-sm font-semibold text-ink">{{ $user->name }}</p>
-                    <p class="text-xs text-brand-dark">{{ $user->role->label() }}</p>
+                    <p class="text-xs text-brand-dark">{{ $user->roleTitle() }}</p>
                 </a>
                 <form method="POST" action="{{ route('logout') }}">
                     @csrf

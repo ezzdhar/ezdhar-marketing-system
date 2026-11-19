@@ -13,10 +13,12 @@ Internal tool for one agency. Replaces a Google Sheet. Arabic, RTL, Cairo font, 
 - **Lead** (exactly one, seeded; UI label "Team Leader"): manages employees, platforms, clients, plans; approves/rejects; can undo "published".
 - **Admin**: creates creatives for assigned clients, submits for approval, fixes rejected ones.
 - **Moderator**: sees assigned clients, publishes approved creatives, confirms each client's social pages exist.
+- **Designer** (UI "Designer" + specialty `graphic`/`video` from `App\Enums\Specialty`; only a title, same permissions): assigned to brands like the others; works only from `/designs` (no clients pages, no calendar). Uploads design links for a brand, not for a day.
 - No self-registration. Lead creates accounts with a temporary password; `must_change_password` forces a change on first login and after a reset. Anyone can change their own password from `/account`.
 - Permissions are enforced server-side: route middleware (`role:`), plus `boot()` checks inside Livewire components (Livewire actions bypass route middleware). `active` and `password.changed` are registered as Livewire persistent middleware.
 
 ## Agreed business rules (do not change without the product owner)
+- **Designs** (`designs` table): Designer uploads (title, link, notes; type = their specialty) → `awaiting_approval` → Lead approves, or `needs_edits` with a **required** reason → Designer fixes → `awaiting_approval`. Editable/deletable by its Designer only until approved. An approved design is used by **one** creative at most (`creatives.design_id`, unique); the Admin picks it in the creative form and chooses the day, then the creative goes through the normal creative approval. Releasing it (other link / draft deleted) makes it available again. Admins can always use their own design link instead. Every change writes a `design_events` row.
 - Creative statuses: `draft` → `awaiting_approval` → `approved` → `published`; or `awaiting_approval` → `needs_edits` (reason **required**, server-side) → `awaiting_approval`.
 - On approval the creative goes **straight to the Moderator queue** (no manual "send to publish" step).
 - Editing an approved creative sends it back to `awaiting_approval` and notifies the Moderators that it left their queue.
@@ -34,7 +36,7 @@ Internal tool for one agency. Replaces a Google Sheet. Arabic, RTL, Cairo font, 
 - Calendar week starts on Saturday. Timezone Africa/Cairo.
 
 ## Notifications (in-app only, polled)
-submitted / resubmitted → Lead · approved → client's Moderators + creating Admin · rejected (with reason) → creating Admin · published → creating Admin + Lead · edited after approval → Moderators (+ Lead, as a new submission) · work reassigned → new owner · client pages all ready → Lead · 5 days before month end → Lead.
+submitted / resubmitted → Lead · approved → client's Moderators + creating Admin · rejected (with reason) → creating Admin · published → creating Admin + Lead · edited after approval → Moderators (+ Lead, as a new submission) · work reassigned → new owner · client pages all ready → Lead · 5 days before month end → Lead · publish undone → client's Moderators · design uploaded / fixed → Lead · design approved → its Designer + brand's Admins · design needs edits (reason) → its Designer · design used in a creative → its Designer.
 
 ## Design
 Figma tokens live in `resources/css/app.css` (`brand-*` green, `danger-*` red, `ink-*` grey, `cream`). Shared Blade components in `resources/views/components` (button, input with on-border label, select, badge, modal, empty-state, avatar, page-header). Icons: `blade-lucide-icons` (`<x-lucide-name />`). Inside a component tag, never put `@if` directives — wrap in an element instead (Blade won't compile it).
@@ -45,6 +47,7 @@ Figma tokens live in `resources/css/app.css` (`brand-*` green, `danger-*` red, `
 3. ✅ Creatives (Admin): calendar + list, form, drafts/submit, extras, edit after rejection, workload reassignment.
 4. ✅ Approvals (Lead): approvals inbox, dashboard + tasks, notifications page, activity log.
 5. ✅ Publishing (Moderator): today/late/published, copy caption, confirm publish, Lead undo.
+5b. ✅ Designers: Designer role + specialty, designs bank, Lead review, Admin picks a design in the creative form.
 6. Polish & launch: mobile pass, empty/error states, demo data, deploy, team trial.
 
 ## Implementation notes
@@ -58,6 +61,7 @@ Figma tokens live in `resources/css/app.css` (`brand-*` green, `danger-*` red, `
 - Dashboard: `App\Services\LeadDashboard` computes totals, late/at-risk days (current month + the at-risk window, plan days and extras) and the task list. Nothing is stored.
 - `/activity` (Lead) is the full `creative_events` log; `/notifications` lists all of a user's notifications.
 - Publishing: `Livewire\Publishing\Index` (`/publishing`, Moderators) lists approved creatives of their clients in tabs today / late / upcoming, plus the latest published. Each opens with design, caption (copy), the client's pages, and a per-platform checklist that must be ticked before "تم النشر" (checklist is UI-only; one publish covers all platforms). `CreativeWorkflow::publish()` (client's Moderators only, approved only, version-checked) and `unpublish()` (Lead only, optional note, back to approved → Moderator queue, Moderators notified). UI shared via the `Livewire\Concerns\PublishesCreatives` trait, also used by `CreativeForm` (Moderator publishes / Lead undoes from the client page). Publishing ahead of the day is allowed (scheduled posts).
+- Designs: `App\Services\DesignWorkflow` (create/update/delete/approve/reject, version-checked like creatives) and `Livewire\Designs\Index` (`/designs`, Lead/Admin/Designer; tabs per role; Lead review modal opens the next waiting design). `CreativeWorkflow` accepts `design_id` in create/update (locks the design, copies its link, logs `used`/`released` on the design) and `availableDesigns()` feeds the picker in `CreativeForm`. `EmployeeWorkload`: a Designer's open designs (awaiting/needs edits) block deactivation and move with `reassign()`; being a brand's only Designer is not open work. Changing an employee's role is refused while they have open work.
 - Month-end reminder is raised lazily by the `remind.lead` middleware when the Lead opens a page; the clients list also shows a banner.
 
 ## Commands

@@ -3,6 +3,7 @@
 namespace App\Livewire\Users;
 
 use App\Enums\Role;
+use App\Enums\Specialty;
 use App\Models\User;
 use App\Services\EmployeeWorkload;
 use App\Services\SessionTerminator;
@@ -13,7 +14,7 @@ use Livewire\Attributes\Computed;
 use Livewire\Attributes\Url;
 use Livewire\Component;
 
-/** Lead-only: employees (Admins and Moderators). */
+/** Lead-only: employees (Admins, Moderators and Designers). */
 class Index extends Component
 {
     #[Url(as: 'role')]
@@ -29,6 +30,9 @@ class Index extends Component
     public string $email = '';
 
     public string $role = 'admin';
+
+    /** Designers only: graphic | video (a title, same permissions). */
+    public string $specialty = 'graphic';
 
     public string $password = '';
 
@@ -78,6 +82,7 @@ class Index extends Component
             '' => $all->count(),
             'admin' => $all->where('role', Role::Admin)->count(),
             'moderator' => $all->where('role', Role::Moderator)->count(),
+            'designer' => $all->where('role', Role::Designer)->count(),
         ];
     }
 
@@ -86,6 +91,7 @@ class Index extends Component
         $this->resetValidation();
         $this->reset('editingId', 'name', 'email');
         $this->role = Role::Admin->value;
+        $this->specialty = Specialty::Graphic->value;
         $this->password = $this->generatePassword();
         $this->showForm = true;
     }
@@ -98,6 +104,7 @@ class Index extends Component
         $this->name = $user->name;
         $this->email = $user->email;
         $this->role = $user->role->value;
+        $this->specialty = $user->specialty?->value ?? Specialty::Graphic->value;
         $this->password = '';
         $this->showForm = true;
     }
@@ -108,6 +115,7 @@ class Index extends Component
             'name' => ['required', 'string', 'max:80'],
             'email' => ['required', 'email', 'max:120', Rule::unique('users', 'email')->ignore($this->editingId)],
             'role' => ['required', Rule::in(array_map(fn ($r) => $r->value, Role::assignable()))],
+            'specialty' => [Rule::requiredIf($this->role === Role::Designer->value), 'nullable', Rule::enum(Specialty::class)],
         ];
 
         if (! $this->editingId) {
@@ -116,9 +124,17 @@ class Index extends Component
 
         $data = $this->validate($rules);
         $data['email'] = Str::lower($data['email']);
+        $data['specialty'] = $data['role'] === Role::Designer->value ? $data['specialty'] : null;
 
         if ($this->editingId) {
-            $this->findEmployee($this->editingId)->update($data);
+            $user = $this->findEmployee($this->editingId);
+            // Changing the role would leave work behind (clients, creatives, designs): not from here.
+            if ($user->role->value !== $data['role'] && app(EmployeeWorkload::class)->hasOpenWork($user)) {
+                $this->addError('role', 'مينفعش تغيّر دور موظف عنده شغل مفتوح. انقل شغله الأول من "إيقاف الحساب".');
+
+                return;
+            }
+            $user->update($data);
             $this->dispatch('toast', message: 'تم حفظ التعديلات');
         } else {
             User::create($data + ['active' => true, 'must_change_password' => true]);
@@ -175,7 +191,7 @@ class Index extends Component
 
         $this->openWork = $workload->openItems($from);
         $this->reassignTo = '';
-        $this->dispatch('toast', message: 'اتنقل الشغل لـ '.$to->name.' ('.$moved['clients'].' عميل، '.$moved['creatives'].' كرييتف)');
+        $this->dispatch('toast', message: 'اتنقل الشغل لـ '.$to->name.' ('.$moved['clients'].' عميل، '.($to->isDesigner() ? $moved['designs'].' ديزاين' : $moved['creatives'].' كرييتف').')');
     }
 
     public function deactivate(EmployeeWorkload $workload, SessionTerminator $sessions): void
