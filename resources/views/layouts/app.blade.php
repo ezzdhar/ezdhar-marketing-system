@@ -61,9 +61,11 @@
     </aside>
 
     {{-- Main --}}
-    <div class="min-w-0 flex-1 px-4 pb-16 pt-4 sm:px-8 lg:px-12 lg:pt-6">
-        <header class="mb-8 flex h-16 items-center justify-between gap-4 rounded-2xl bg-white px-4 shadow-[0_4px_24px_rgba(0,0,0,0.06)] sm:px-6 lg:h-20">
-            <div class="flex min-w-0 items-center gap-3">
+    {{-- Phones: a top bar with the menu, back and the bell. Desktop: no bar, the bell sits on its own
+         at the top-left, on the same line as the page title (page headers keep room for it). --}}
+    <div class="relative min-w-0 flex-1 px-4 pb-16 pt-4 sm:px-8 lg:px-12 lg:pt-8">
+        <header class="mb-8 flex h-16 items-center justify-between gap-4 rounded-2xl bg-white px-4 shadow-[0_4px_24px_rgba(0,0,0,0.06)] sm:px-6 lg:absolute lg:left-12 lg:top-8 lg:z-20 lg:mb-0 lg:h-auto lg:rounded-none lg:bg-transparent lg:p-0 lg:shadow-none">
+            <div class="flex min-w-0 items-center gap-3 lg:hidden">
                 <button type="button" class="rounded-lg p-2 text-ink-dark hover:bg-ink-light lg:hidden" x-on:click="nav = true" aria-label="فتح القائمة">
                     <x-lucide-menu class="size-6" />
                 </button>

@@ -1,5 +1,5 @@
 <div x-data="{ open: false }" class="relative" wire:poll.60s>
-    <button type="button" x-on:click="open = !open" class="relative rounded-lg p-2 text-ink-dark-active hover:bg-ink-light" aria-label="الإشعارات{{ $this->unread ? ' ('.$this->unread.' جديدة)' : '' }}">
+    <button type="button" x-on:click="open = !open" class="relative rounded-lg p-2 text-ink-dark-active hover:bg-ink-light lg:rounded-xl lg:bg-white lg:p-2.5 lg:shadow-[0_2px_12px_rgba(0,0,0,0.08)] lg:hover:bg-ink-light" aria-label="الإشعارات{{ $this->unread ? ' ('.$this->unread.' جديدة)' : '' }}">
         <x-lucide-bell class="size-6" />
         @if ($this->unread)
             <span class="absolute right-1 top-1 grid min-w-4 place-items-center rounded-full bg-brand px-1 text-[10px] font-bold leading-4 text-white">{{ $this->unread > 9 ? '9+' : $this->unread }}</span>
