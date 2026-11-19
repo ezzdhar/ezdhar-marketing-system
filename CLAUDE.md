@@ -64,6 +64,13 @@ Figma tokens live in `resources/css/app.css` (`brand-*` green, `danger-*` red, `
 - Designs: `App\Services\DesignWorkflow` (create/update/delete/approve/reject, version-checked like creatives) and `Livewire\Designs\Index` (`/designs`, Lead/Admin/Designer; tabs per role; Lead review modal opens the next waiting design). `CreativeWorkflow` accepts `design_id` in create/update (locks the design, copies its link, logs `used`/`released` on the design) and `availableDesigns()` feeds the picker in `CreativeForm`. `EmployeeWorkload`: a Designer's open designs (awaiting/needs edits) block deactivation and move with `reassign()`; being a brand's only Designer is not open work. Changing an employee's role is refused while they have open work.
 - Month-end reminder is raised lazily by the `remind.lead` middleware when the Lead opens a page; the clients list also shows a banner.
 
+## Deploy (live since 2026-11-19)
+- Separate Hostinger website `ezdhar.upgradecp.com` (account `u223598824`, shared with other client sites: touch nothing outside it). MySQL `u223598824_ezdhar` on `127.0.0.1`.
+- The repo is cloned straight into `public_html` (Hostinger Git, SSH deploy key on the repo, branch `main`). The root `.htaccess` sends every request into `public/`, so `.env`, `vendor`, `storage` are never served.
+- `.env` lives only on the server (`public_html/.env`, template `.env.production.example`).
+- Deploy = Hostinger "Deploy website Git repository" (pull + `composer install`). `post-install-cmd` runs `app:post-deploy`: config:clear → migrate → seed → cache/view clear → config + route cache. No shell access from Claude; the Hostinger API call often answers 500 while the deploy still finishes: check `bootstrap/cache/config.php` / `storage/logs`.
+- `app:demo` needs a shell (`--force` on production); `app:demo --remove` deletes it.
+
 ## Commands
 - `php artisan test` — feature tests (SQLite in-memory).
 - `php artisan migrate --seed` — seeds the Lead (`kholoudmahmoud121@gmail.com`, temp password `12345678`, must change) and 10 platforms. Idempotent.
