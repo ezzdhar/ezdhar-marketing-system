@@ -2,8 +2,11 @@
 {{-- On phones the month plan (calendar / list) comes right after the title: it is what people open this page for. --}}
 <div class="flex flex-col gap-10">
     {{-- Title row --}}
-    <div class="flex flex-wrap items-start justify-between gap-4">
+    <div class="flex flex-wrap items-start justify-between gap-4 lg:pl-16">
         <div class="flex items-center gap-3">
+            <a href="{{ route('clients.index') }}" wire:navigate.hover class="hidden size-10 shrink-0 place-items-center rounded-full bg-ink-light text-ink-dark-active hover:bg-ink-light-active lg:grid" aria-label="رجوع للعملاء">
+                <x-lucide-arrow-right class="size-5" />
+            </a>
             <span class="grid size-12 shrink-0 place-items-center rounded-xl bg-brand-light text-lg font-semibold text-brand-dark">{{ $client->initial() }}</span>
             <div>
                 <h1 class="text-xl font-bold text-ink sm:text-2xl">{{ $client->name }}</h1>
