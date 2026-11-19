@@ -46,12 +46,9 @@ class Index extends Component
             ->when($this->q !== '', fn ($q) => $q->where(fn ($w) => $w->where('name', 'like', '%'.$this->q.'%')->orWhere('field', 'like', '%'.$this->q.'%')))
             ->with('plans')
             ->orderBy('name')
-            ->get()
-            ->map(function (Client $client) use ($progress) {
-                $client->progress = $client->isArchived() ? null : $progress->forMonth($client);
-
-                return $client;
-            });
+            ->get();
+        $all = $progress->forClients($clients->reject->isArchived());
+        $clients->each(fn (Client $c) => $c->progress = $all[$c->id] ?? null);
 
         return $this->status
             ? $clients->filter(fn ($c) => ($c->progress['status'] ?? null) === $this->status)->values()

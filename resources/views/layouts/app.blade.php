@@ -7,7 +7,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="theme-color" content="#27a853">
     <title>{{ isset($title) ? $title.' · ' : '' }}ازدهار</title>
-    <link rel="icon" href="{{ asset('favicon.svg') }}" type="image/svg+xml">
+    <link rel="icon" href="{{ asset('favicon.png') }}" type="image/png">
     @vite(['resources/css/app.css', 'resources/js/app.js'])
     @livewireStyles
 </head>
@@ -19,7 +19,7 @@
            :class="nav && '!translate-x-0'" aria-label="القائمة الرئيسية">
         <div class="flex items-center justify-between px-6 pb-5 pt-7">
             <a href="{{ route('home') }}" wire:navigate class="block" aria-label="ازدهار — الرئيسية">
-                <img src="{{ asset('images/logo.svg') }}" alt="ازدهار" class="h-8 w-auto">
+                <img src="{{ asset('images/logo.png') }}" alt="ازدهار" class="h-8 w-auto">
             </a>
             <button type="button" class="rounded-lg p-1.5 text-ink-dark hover:bg-ink-light-active lg:hidden" x-on:click="nav = false" aria-label="إغلاق القائمة">
                 <x-lucide-x class="size-6" />
@@ -30,7 +30,7 @@
         <nav class="flex-1 space-y-2 px-6 py-6">
             @foreach ($nav as $item)
                 @php($active = request()->routeIs(\Illuminate\Support\Str::before($item['route'], '.').'*'))
-                <a href="{{ route($item['route']) }}" wire:navigate
+                <a href="{{ route($item['route']) }}" wire:navigate.hover
                    @class([
                        'flex items-center gap-3 rounded-lg px-4 py-2.5 text-sm transition',
                        'bg-brand text-white shadow-sm' => $active,

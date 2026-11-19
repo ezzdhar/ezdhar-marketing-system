@@ -1,6 +1,6 @@
 <div class="flex min-h-dvh items-center justify-center px-6 py-12">
     <div class="w-full max-w-md">
-        <img src="{{ asset('images/logo.svg') }}" alt="ازدهار" class="mb-10 h-12 w-auto">
+        <img src="{{ asset('images/logo.png') }}" alt="ازدهار" class="mb-10 h-12 w-auto">
         <h1 class="text-2xl font-bold text-ink">أهلًا {{ auth()->user()->name }} 👋</h1>
         <p class="mb-8 mt-2 text-sm leading-relaxed text-ink-dark">
             أنت داخل بكلمة مرور مؤقتة. اختار كلمة مرور جديدة خاصة بيك عشان تكمل.

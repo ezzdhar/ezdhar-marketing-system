@@ -30,11 +30,10 @@ class LeadDashboard
     /** @return Collection<int, Client> active clients, each with ->progress for this month */
     public function clients(): Collection
     {
-        return Client::active()
-            ->with(['plans', 'platforms', 'members'])
-            ->orderBy('name')
-            ->get()
-            ->each(fn (Client $c) => $c->progress = $this->progress->forMonth($c));
+        $clients = Client::active()->with(['plans', 'platforms', 'members'])->orderBy('name')->get();
+        $all = $this->progress->forClients($clients);
+
+        return $clients->each(fn (Client $c) => $c->progress = $all[$c->id]);
     }
 
     /** @return array{planned:int, published:int, approved:int, awaiting:int, empty:int, percent:int} */

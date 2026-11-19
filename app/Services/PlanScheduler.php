@@ -127,7 +127,8 @@ class PlanScheduler
      * After a plan change, slots that already hold a creative are kept; the month is then
      * topped up to the new count, skipping the kept days.
      */
-    public function ensureMonth(Client $client, CarbonImmutable $month): void
+    /** @param  list<string>|null  $existing  dates (Y-m-d) of the month's slots, if already looked up */
+    public function ensureMonth(Client $client, CarbonImmutable $month, ?array $existing = null): void
     {
         $month = $month->startOfMonth();
 
@@ -143,7 +144,7 @@ class PlanScheduler
         $startDay = $plan->effective_month->equalTo($month) && $plan->is($client->plans->first()) ? $plan->start_day : 1;
         $count = min($plan->monthly_count, self::availableDays($month, $startDay));
 
-        $existing = Slot::where('client_id', $client->id)->where('month', $month->toDateString())->pluck('date')
+        $existing ??= Slot::where('client_id', $client->id)->where('month', $month->toDateString())->pluck('date')
             ->map(fn (CarbonImmutable $d) => $d->toDateString())->all();
 
         if (count($existing) >= $count) {
