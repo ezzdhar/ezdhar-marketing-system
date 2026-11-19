@@ -20,7 +20,7 @@ class UserFactory extends Factory
             'name' => fake()->name(),
             'email' => fake()->unique()->safeEmail(),
             'password' => static::$password ??= Hash::make('password'),
-            'roles' => [Role::Admin],
+            'roles' => [Role::Moderator],
             'active' => true,
             'must_change_password' => false,
             'remember_token' => Str::random(10),
@@ -32,9 +32,9 @@ class UserFactory extends Factory
         return $this->state(['roles' => [Role::Lead]]);
     }
 
-    public function admin(): static
+    public function contentCreator(): static
     {
-        return $this->state(['roles' => [Role::Admin]]);
+        return $this->state(['roles' => [Role::ContentCreator]]);
     }
 
     public function moderator(): static

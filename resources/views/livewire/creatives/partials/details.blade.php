@@ -13,7 +13,7 @@
                 <span class="text-ink-soft">لسه مفيش</span>
             @endif
             @if ($creative->design_id && $creative->design)
-                <p class="mt-1.5 text-xs text-ink-soft">ديزاين {{ $creative->design->type->label() }}{{ $creative->design->designer ? ' من '.$creative->design->designer->name : '' }}، اتوافق عليه قبل كده.</p>
+                <p class="mt-1.5 text-xs text-ink-soft">{{ $creative->design->type->label() }}{{ $creative->design->designer ? ' من '.$creative->design->designer->name : '' }}</p>
             @endif
         </dd>
     </div>
@@ -45,6 +45,16 @@
         <dt class="mb-1 text-xs text-ink-dark">الـ TOV</dt>
         <dd class="whitespace-pre-line">{{ $creative->tov ?: '—' }}</dd>
     </div>
+    @if ($creative->content && ($refs = $creative->content->referenceList()))
+        <div>
+            <dt class="mb-1 text-xs text-ink-dark">الريفرنسات</dt>
+            <dd class="space-y-1">
+                @foreach ($refs as $ref)
+                    <a href="{{ $ref }}" target="_blank" rel="noopener noreferrer" class="link ltr flex max-w-full items-center gap-1 truncate text-xs"><x-lucide-link class="size-3.5 shrink-0" /> <span class="truncate">{{ $ref }}</span></a>
+                @endforeach
+            </dd>
+        </div>
+    @endif
     @if ($creative->notes)
         <div>
             <dt class="mb-1 text-xs text-ink-dark">ملاحظات</dt>

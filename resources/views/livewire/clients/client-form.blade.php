@@ -33,7 +33,7 @@
             </fieldset>
 
             <div class="grid gap-7 sm:grid-cols-2">
-                @foreach (['adminIds' => ['الأدمنز', $this->admins], 'moderatorIds' => ['المودريتورز', $this->moderators], 'contentCreatorIds' => ['الكونتنت كرييتورز (اختياري)', $this->contentCreators], 'designerIds' => ['الديزاينرز (اختياري)', $this->designers]] as $list => [$label, $people])
+                @foreach (['contentCreatorIds' => ['الكونتنت كرييتورز', $this->contentCreators], 'designerIds' => ['الديزاينرز', $this->designers], 'moderatorIds' => ['المودريتورز', $this->moderators]] as $list => [$label, $people])
                     <fieldset>
                         <legend class="mb-3 text-sm font-semibold text-ink">{{ $label }}</legend>
                         @if ($people->isEmpty())

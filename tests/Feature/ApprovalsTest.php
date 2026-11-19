@@ -21,15 +21,15 @@ use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Validation\ValidationException;
 use Livewire\Livewire;
+use Tests\Feature\Concerns\MakesDays;
 use Tests\TestCase;
 
 class ApprovalsTest extends TestCase
 {
+    use MakesDays;
     use RefreshDatabase;
 
     private User $lead;
-
-    private User $admin;
 
     private User $mod;
 
@@ -43,16 +43,18 @@ class ApprovalsTest extends TestCase
         $this->seed();
         $this->lead = User::withRole('lead')->first();
         $this->lead->update(['must_change_password' => false]);
-        $this->admin = User::factory()->admin()->create(['name' => 'منى علي']);
         $this->mod = User::factory()->moderator()->create();
-        $this->client = $this->makeClient('أورجانيكو', [$this->admin, $this->mod]);
+        $this->client = $this->makeClient('أورجانيكو', [$this->mod]);
+        $this->dayTeam($this->client);
     }
 
     private function makeClient(string $name, array $members = [], int $count = 10): Client
     {
         $client = Client::factory()->create(['name' => $name]);
         $client->platforms()->sync(Platform::limit(2)->pluck('id'));
-        $client->members()->sync(collect($members)->pluck('id'));
+        foreach ($members as $m) {
+            $client->members()->attach($m->id, ['role' => $m->role->value]);
+        }
         app(PlanScheduler::class)->createInitialPlan($client, $count, CarbonImmutable::parse('2026-11-01'), null);
         app(PlanScheduler::class)->ensureMonth($client->fresh(), CarbonImmutable::parse('2026-11-01'));
 
@@ -68,23 +70,20 @@ class ApprovalsTest extends TestCase
     {
         $client ??= $this->client;
         $slot = Slot::where('client_id', $client->id)->where('date', $date)->firstOrFail();
-        $c = $this->workflow()->create($client, $this->admin, ['title' => $title, 'design_link' => 'https://figma.com/x', 'caption' => 'كابشن'], $slot);
 
-        return $this->workflow()->submit($c, $this->admin);
+        return $this->finalLook($client, $slot, data: ['title' => $title, 'body' => 'كابشن']);
     }
 
-    public function test_only_lead_and_admins_open_approvals_and_only_lead_decides(): void
+    public function test_only_the_lead_opens_creatives_and_decides(): void
     {
         $c = $this->awaiting();
 
         $this->actingAs($this->mod)->get(route('approvals.index'))->assertForbidden();
-        $this->actingAs($this->admin)->get(route('approvals.index'))->assertOk();
+        $this->actingAs($this->dayWriter)->get(route('approvals.index'))->assertForbidden();
         $this->actingAs($this->lead)->get(route('approvals.index'))->assertOk()->assertSee('عرض الجمعة');
 
-        // An Admin calling the Lead's action directly is refused.
-        Livewire::actingAs($this->admin)->test(Approvals::class)->call('review', $c->id)->assertForbidden();
         $this->expectException(\Symfony\Component\HttpKernel\Exception\HttpException::class);
-        $this->workflow()->approve($c, $this->admin);
+        $this->workflow()->approve($c, $this->mod);
     }
 
     public function test_lead_approves_from_inbox_and_moves_to_the_next_one(): void
@@ -107,7 +106,7 @@ class ApprovalsTest extends TestCase
         $this->assertSame($this->lead->id, $first->approved_by);
         $this->assertSame('approved', $first->events()->first()->type);
         $this->assertTrue(UserNotification::where('user_id', $this->mod->id)->where('type', 'creative_approved')->exists());
-        $this->assertTrue(UserNotification::where('user_id', $this->admin->id)->where('type', 'creative_approved')->exists());
+        $this->assertTrue(UserNotification::where('user_id', $this->dayWriter->id)->where('type', 'creative_approved')->exists());
 
         // Last one: the modal closes.
         $component->call('approveCreative')->assertSet('showReview', false)->assertSet('reviewingId', null);
@@ -115,7 +114,7 @@ class ApprovalsTest extends TestCase
         $this->assertSame(['awaiting' => 0, 'needs_edits' => 0, 'approved' => 2], $component->get('counts'));
     }
 
-    public function test_request_edits_needs_a_reason_that_reaches_the_admin(): void
+    public function test_sending_back_needs_a_reason_and_who_it_goes_to(): void
     {
         $c = $this->awaiting();
 
@@ -130,6 +129,7 @@ class ApprovalsTest extends TestCase
         Livewire::actingAs($this->lead)->test(Approvals::class)
             ->call('review', $c->id)
             ->set('reason', 'غيّر اللون للأخضر')
+            ->set('returnTo', 'designer')
             ->call('rejectCreative')
             ->assertHasNoErrors()
             ->assertSet('showReview', false);
@@ -137,23 +137,21 @@ class ApprovalsTest extends TestCase
         $c->refresh();
         $this->assertSame(CreativeStatus::NeedsEdits, $c->status);
         $this->assertSame('غيّر اللون للأخضر', $c->rejection_reason);
-        $this->assertSame('غيّر اللون للأخضر', $c->events()->first()->note);
-        $note = UserNotification::where('user_id', $this->admin->id)->where('type', 'creative_rejected')->firstOrFail();
+        $this->assertSame('رجع لـالديزاينر: غيّر اللون للأخضر', $c->events()->first()->note);
+        $note = UserNotification::where('user_id', $this->dayDesigner->id)->where('type', 'design_rejected')->firstOrFail();
         $this->assertStringContainsString('غيّر اللون للأخضر', $note->title);
 
-        // The Admin sees it under "needs edits" with the reason, linking to the form.
-        Livewire::actingAs($this->admin)->test(Approvals::class)
-            ->assertSet('tab', 'needs_edits')
-            ->assertSee('غيّر اللون للأخضر')
-            ->assertSee(route('clients.show', ['client' => $this->client->id, 'month' => '2026-11', 'creative' => $c->id]));
+        Livewire::actingAs($this->lead)->test(Approvals::class)
+            ->call('setTab', 'needs_edits')
+            ->assertSee('عند الديزاينر: غيّر اللون للأخضر');
     }
 
-    public function test_decision_is_refused_if_the_admin_edited_during_the_review(): void
+    public function test_decision_is_refused_if_another_lead_edited_during_the_review(): void
     {
         $c = $this->awaiting();
         $component = Livewire::actingAs($this->lead)->test(Approvals::class)->call('review', $c->id);
 
-        $this->workflow()->update($c, $this->admin, ['caption' => 'كابشن جديد']);
+        $this->workflow()->update($c, User::factory()->lead()->create(), ['caption' => 'كابشن جديد']);
 
         $component->call('approveCreative')->assertHasErrors('status');
         $this->assertSame(CreativeStatus::AwaitingApproval, $c->fresh()->status);
@@ -169,7 +167,7 @@ class ApprovalsTest extends TestCase
         $this->workflow()->approve($c, $this->lead);
 
         $this->expectException(ValidationException::class);
-        $this->workflow()->reject($c, $this->lead, 'متأخر');
+        $this->workflow()->approve($c->fresh(), $this->lead);
     }
 
     public function test_lead_can_approve_from_the_client_page_modal(): void
@@ -192,34 +190,30 @@ class ApprovalsTest extends TestCase
             ->assertForbidden();
     }
 
-    public function test_submission_notification_opens_the_review_in_the_inbox(): void
+    public function test_final_look_link_opens_the_review_and_other_leads_are_told(): void
     {
+        $other = User::factory()->lead()->create();
         $c = $this->awaiting();
-        $note = UserNotification::where('user_id', $this->lead->id)->where('type', 'creative_submitted')->firstOrFail();
+        $note = UserNotification::where('user_id', $other->id)->where('type', 'creative_submitted')->firstOrFail();
         $this->assertSame(route('approvals.index', ['creative' => $c->id]), $note->url);
+        $this->assertFalse(UserNotification::where('user_id', $this->lead->id)->where('type', 'creative_submitted')->exists()); // the one who approved
 
         Livewire::actingAs($this->lead)->withQueryParams(['creative' => $c->id])->test(Approvals::class)
             ->assertSet('showReview', true)
             ->assertSet('reviewingId', $c->id)
-            ->assertSee('مراجعة الكرييتف');
+            ->assertSee('البصة الأخيرة');
     }
 
-    public function test_client_filter_and_admin_scope(): void
+    public function test_client_filter(): void
     {
-        $otherAdmin = User::factory()->admin()->create();
-        $other = $this->makeClient('بيوتي', [$otherAdmin]);
+        $other = $this->makeClient('بيوتي', [$this->mod]);
         $this->awaiting();
-        $slot = Slot::where('client_id', $other->id)->where('date', '2026-11-22')->firstOrFail();
-        $this->workflow()->submit($this->workflow()->create($other, $otherAdmin, ['title' => 'بوست بيوتي', 'design_link' => 'https://x.y'], $slot), $otherAdmin);
+        $this->awaiting('2026-11-22', $other, 'بوست بيوتي');
 
         Livewire::actingAs($this->lead)->test(Approvals::class)
             ->assertSee('عرض الجمعة')->assertSee('بوست بيوتي')
             ->set('clientFilter', $other->id)
             ->assertDontSee('عرض الجمعة')->assertSee('بوست بيوتي');
-
-        Livewire::actingAs($this->admin)->test(Approvals::class)
-            ->call('setTab', 'awaiting')
-            ->assertSee('عرض الجمعة')->assertDontSee('بوست بيوتي');
     }
 
     public function test_dashboard_counts_and_tasks(): void
@@ -237,14 +231,14 @@ class ApprovalsTest extends TestCase
         $this->assertSame(['2026-11-19'], $mine->where('state', 'at_risk')->map(fn ($d) => $d['date']->toDateString())->values()->all());
 
         $titles = array_column($service->tasks($clients, $deadlines), 'title');
-        $this->assertSame('كرييتف واحد مستني موافقتك', $titles[0]);
+        $this->assertSame('كرييتف واحد مستني بصتك الأخيرة', $titles[0]);
         $this->assertContains('أورجانيكو: 6 أيام متأخرة', $titles);
         $this->assertContains('أورجانيكو: يوم قرّب ولسه', $titles);
-        $this->assertTrue(collect($titles)->contains(fn ($t) => str_starts_with($t, 'من غير فريق: ناقصه أدمن، مودريتور')));
+        $this->assertTrue(collect($titles)->contains(fn ($t) => str_starts_with($t, 'من غير فريق: ناقصه كونتنت كرييتور، ديزاينر، مودريتور')));
 
         $this->actingAs($this->lead)->get(route('dashboard'))->assertOk()->assertSee('المهام')->assertSee('أورجانيكو');
-        $this->actingAs($this->admin)->get(route('dashboard'))->assertForbidden();
-        Livewire::actingAs($this->admin)->test(Dashboard::class)->assertForbidden();
+        $this->actingAs($this->mod)->get(route('dashboard'))->assertForbidden();
+        Livewire::actingAs($this->mod)->test(Dashboard::class)->assertForbidden();
     }
 
     public function test_approved_or_published_days_are_not_at_risk_and_month_end_task_shows(): void
@@ -267,25 +261,25 @@ class ApprovalsTest extends TestCase
     public function test_activity_log_lists_and_filters_events(): void
     {
         $c = $this->awaiting();
-        $this->workflow()->reject($c, $this->lead, 'الصورة مش واضحة');
+        $this->workflow()->reject($c, $this->lead, 'الصورة مش واضحة', 'designer');
 
-        $this->actingAs($this->admin)->get(route('activity.index'))->assertForbidden();
+        $this->actingAs($this->mod)->get(route('activity.index'))->assertForbidden();
 
         Livewire::actingAs($this->lead)->test(ActivityIndex::class)
             ->assertSee('الصورة مش واضحة')
-            ->assertSee('بعته للموافقة')
+            ->assertSee('اتعمل الكرييتف')
             ->set('type', 'rejected')
             ->assertSee('الصورة مش واضحة')
-            ->assertDontSee('بعته للموافقة')
+            ->assertDontSee('اتعمل الكرييتف')
             ->set('type', '')
-            ->set('userFilter', $this->admin->id)
+            ->set('userFilter', $this->mod->id)
             ->assertDontSee('الصورة مش واضحة');
     }
 
     public function test_notifications_page_shows_only_mine_and_marks_read(): void
     {
         $this->awaiting();
-        UserNotification::create(['user_id' => $this->admin->id, 'type' => 'x', 'title' => 'إشعار للأدمن']);
+        UserNotification::create(['user_id' => $this->mod->id, 'type' => 'x', 'title' => 'إشعار للأدمن']);
 
         $this->actingAs($this->lead)->get(route('notifications.index'))->assertOk()->assertSee('للموافقة')->assertDontSee('إشعار للأدمن');
 
@@ -300,6 +294,6 @@ class ApprovalsTest extends TestCase
         $note = UserNotification::where('user_id', $this->lead->id)->first();
         Livewire::actingAs($this->lead)->test(NotificationsIndex::class)->call('open', $note->id)->assertRedirect($note->url);
         $this->expectException(\Illuminate\Database\Eloquent\ModelNotFoundException::class);
-        Livewire::actingAs($this->admin)->test(NotificationsIndex::class)->call('open', $note->id);
+        Livewire::actingAs($this->mod)->test(NotificationsIndex::class)->call('open', $note->id);
     }
 }

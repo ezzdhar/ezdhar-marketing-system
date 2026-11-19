@@ -32,9 +32,15 @@ class Slot extends Model
         return $this->hasOne(Creative::class);
     }
 
-    /** Slots without a creative, so they may be regenerated after a plan change. */
+    /** The Content Creator's content for this plan day. */
+    public function content(): HasOne
+    {
+        return $this->hasOne(Content::class);
+    }
+
+    /** Slots with no content and no creative, so they may be regenerated after a plan change. */
     public function scopeUnused(Builder $query): Builder
     {
-        return $query->whereDoesntHave('creative');
+        return $query->whereDoesntHave('creative')->whereDoesntHave('content');
     }
 }

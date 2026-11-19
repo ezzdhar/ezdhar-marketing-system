@@ -2,10 +2,17 @@
 
 namespace App\Livewire\Designs;
 
+use App\Enums\ContentStatus;
 use App\Enums\DesignStatus as S;
+use App\Enums\Role;
 use App\Models\Client;
+use App\Models\Content;
 use App\Models\Design;
+use App\Services\ContentWorkflow;
 use App\Services\DesignWorkflow;
+use App\Services\MonthBoard;
+use App\Services\PlanScheduler;
+use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 use Livewire\Attributes\Computed;
@@ -14,19 +21,15 @@ use Livewire\Attributes\Url;
 use Livewire\Component;
 
 /**
- * The designs bank.
- *  Designer: upload designs for their brands (not tied to a day), fix the ones sent back.
- *  Lead:     approve or request edits (reason required), one after another.
- *  Admin:    see the approved designs of their brands that are ready to use in a creative.
+ * Designs.
+ *  Designer: a calendar of the contents the Lead gave them; upload the image / video for each
+ *            day's content, fix what comes back.
+ *  Lead:     review each design with its content (approve → the day's creative goes to the
+ *            final look, or ask for edits with a reason), one after another.
  */
 class Index extends Component
 {
-    /** Tabs per role, in display order. */
-    private const TABS = [
-        'designer' => ['contents' => 'كونتنت مستنيك', 'needs_edits' => 'محتاج تعديل', 'awaiting' => 'مستني الموافقة', 'available' => 'جاهز', 'used' => 'اتستخدم'],
-        'lead' => ['awaiting' => 'مستني موافقتك', 'needs_edits' => 'رجع للتعديل', 'available' => 'جاهز', 'used' => 'اتستخدم'],
-        'admin' => ['available' => 'جاهز للاستخدام', 'used' => 'اتستخدم'],
-    ];
+    private const LEAD_TABS = ['awaiting' => 'مستني موافقتك', 'needs_edits' => 'رجع للتعديل', 'approved' => 'اتوافق عليه'];
 
     #[Url]
     public string $tab = '';
@@ -34,7 +37,10 @@ class Index extends Component
     #[Url(as: 'client')]
     public int|string $clientFilter = '';
 
-    // Detail / review modal
+    #[Url]
+    public string $month = '';
+
+    // Lead: review modal
     public bool $showItem = false;
 
     #[Locked]
@@ -47,15 +53,9 @@ class Index extends Component
 
     public string $reason = '';
 
-    // Designer's form
-    public bool $showForm = false;
+    // Designer: a content and its design
+    public bool $showContent = false;
 
-    #[Locked]
-    public ?int $editingId = null;
-
-    public int|string $formClient = '';
-
-    /** The content this design is made for, when uploading from "content waiting for you". */
     #[Locked]
     public ?int $contentId = null;
 
@@ -69,147 +69,89 @@ class Index extends Component
 
     public function boot(): void
     {
-        $user = auth()->user();
-        abort_unless($user && ($user->isLead() || $user->isAdmin() || $user->isDesigner()), 403);
+        abort_unless(auth()->user()?->hasRole(Role::Lead, Role::Designer), 403);
     }
 
     public function mount(): void
     {
         $this->clientFilter = $this->clientOptions()->has((int) $this->clientFilter) ? (int) $this->clientFilter : '';
-        $this->tab = array_key_exists($this->tab, $this->tabs()) ? $this->tab : $this->defaultTab();
+        $this->tab = array_key_exists($this->tab, self::LEAD_TABS) ? $this->tab : 'awaiting';
 
-        // Links from notifications open the design straight away.
-        if ($id = (int) request()->query('design')) {
-            $this->open($id);
+        if ($this->isLead()) {
+            if ($id = (int) request()->query('design')) {
+                $this->open($id);
+            }
+
+            return;
+        }
+
+        $content = ($id = (int) request()->query('content')) ? $this->myContents()->find($id) : null;
+        $this->month = MonthBoard::parseMonth($content ? $content->date->format('Y-m') : $this->month, $this->monthOptions())->format('Y-m');
+        if ($content) {
+            $this->openContent($content->id);
         }
     }
 
-    /** Which of the user's roles this page is shown for (someone who is Admin and Designer can switch). */
-    #[Url(as: 'as')]
-    public string $viewAs = '';
+    private function isLead(): bool
+    {
+        return auth()->user()->isLead();
+    }
 
-    /** @return array<string, string> role key => label, for the user's roles that use this page */
-    public function views(): array
+    private function clientsHere(Builder $query): Builder
     {
         $user = auth()->user();
 
-        return array_filter([
-            'lead' => $user->isLead() ? 'Team Leader' : null,
-            'designer' => $user->isDesigner() ? 'ديزاينر' : null,
-            'admin' => $user->isAdmin() ? 'أدمن' : null,
-        ]);
+        return $this->isLead() ? $query->visibleTo($user) : $query->assignedTo($user, Role::Designer);
     }
 
-    public function setView(string $view): void
+    #[Computed]
+    public function clientOptions(): Collection
     {
-        if (array_key_exists($view, $this->views())) {
-            $this->viewAs = $view;
-            $this->tab = $this->defaultTab();
-            $this->clientFilter = '';
-            unset($this->items, $this->counts, $this->clientOptions, $this->brands);
-        }
-    }
-
-    private function roleKey(): string
-    {
-        $views = $this->views();
-
-        return array_key_exists($this->viewAs, $views) ? $this->viewAs : array_key_first($views);
-    }
-
-    /** @return array<string, string> */
-    public function tabs(): array
-    {
-        return self::TABS[$this->roleKey()];
-    }
-
-    private function defaultTab(): string
-    {
-        $tabs = array_keys($this->tabs());
-
-        // A Designer starts on what to fix, then on content waiting for them, then on what is waiting.
-        if ($this->roleKey() === 'designer') {
-            $counts = $this->counts();
-
-            return $counts['needs_edits'] > 0 ? 'needs_edits' : ($counts['contents'] > 0 ? 'contents' : 'awaiting');
-        }
-
-        return $tabs[0];
-    }
-
-    public function setTab(string $tab): void
-    {
-        $this->tab = array_key_exists($tab, $this->tabs()) ? $tab : array_key_first($this->tabs());
-        unset($this->items);
+        return $this->clientsHere(Client::query())->whereNull('archived_at')->orderBy('name')->pluck('name', 'id');
     }
 
     public function updatedClientFilter(): void
     {
         $this->clientFilter = $this->clientOptions()->has((int) $this->clientFilter) ? (int) $this->clientFilter : '';
-        unset($this->items, $this->counts);
+        unset($this->items, $this->counts, $this->board, $this->todo);
     }
 
-    /** Lead: every design. Admin: their brands' approved designs. Designer: their own uploads. */
+    // ---- Lead lists --------------------------------------------------------------
+
+    /** @return array<string, string> */
+    public function tabs(): array
+    {
+        return self::LEAD_TABS;
+    }
+
+    public function setTab(string $tab): void
+    {
+        $this->tab = array_key_exists($tab, self::LEAD_TABS) ? $tab : 'awaiting';
+        unset($this->items);
+    }
+
     private function scoped(): Builder
     {
-        $user = auth()->user();
-
         return Design::query()
             ->whereHas('client', fn ($q) => $this->clientsHere($q))
-            ->when($this->roleKey() === 'designer', fn ($q) => $q->where('designer_id', $user->id))
-            ->when($this->roleKey() === 'admin', fn ($q) => $q->where('status', S::Approved->value))
-            ->when($this->clientFilter !== '', fn ($q) => $q->where('client_id', (int) $this->clientFilter));
-    }
-
-    /** The clients this page covers for the user's role here (Lead: all). */
-    private function clientsHere(Builder $query): Builder
-    {
-        $user = auth()->user();
-
-        return match ($this->roleKey()) {
-            'lead' => $query->visibleTo($user),
-            'designer' => $query->assignedTo($user, \App\Enums\Role::Designer),
-            default => $query->assignedTo($user, \App\Enums\Role::Admin),
-        };
-    }
-
-    /** Approved content of the Designer's brands and type: free to take, or already taken by them, without a design yet. */
-    private function contentsForMe(): Builder
-    {
-        $user = auth()->user();
-
-        return \App\Models\Content::query()
-            ->where('status', \App\Enums\ContentStatus::Approved->value)
-            ->where('type', ($user->specialty ?? \App\Enums\Specialty::Graphic)->value)
-            ->whereHas('client', fn ($q) => $q->assignedTo($user, \App\Enums\Role::Designer))
-            ->where(fn ($q) => $q->whereNull('designer_id')->orWhere('designer_id', $user->id))
-            ->whereDoesntHave('design')
+            ->when(! $this->isLead(), fn ($q) => $q->where('designer_id', auth()->id()))
             ->when($this->clientFilter !== '', fn ($q) => $q->where('client_id', (int) $this->clientFilter));
     }
 
     private function forTab(string $tab): Builder
     {
-        if ($tab === 'contents') {
-            return $this->contentsForMe()->orderByRaw('designer_id is null')->orderBy('approved_at');
-        }
-
         return match ($tab) {
             'awaiting' => $this->scoped()->where('status', S::AwaitingApproval->value)->orderBy('submitted_at')->orderBy('id'),
             'needs_edits' => $this->scoped()->where('status', S::NeedsEdits->value)->latest('updated_at'),
-            'available' => $this->scoped()->available()->latest('approved_at')->latest('id'),
-            'used' => $this->scoped()->used()->latest('updated_at')->latest('id'),
+            'approved' => $this->scoped()->where('status', S::Approved->value)->latest('approved_at')->latest('id'),
         };
     }
 
     #[Computed]
     public function items(): Collection
     {
-        if ($this->tab === 'contents') {
-            return $this->forTab('contents')->with(['client:id,name', 'writer:id,name'])->limit(200)->get();
-        }
-
         return $this->forTab($this->tab)
-            ->with(['client:id,name', 'designer:id,name,specialty', 'content:id,title', 'creative:id,design_id,client_id,date,title,status'])
+            ->with(['client:id,name', 'designer:id,name,specialty', 'content:id,title,date,slot_id'])
             ->limit(200)->get();
     }
 
@@ -217,32 +159,14 @@ class Index extends Component
     #[Computed]
     public function counts(): array
     {
-        return collect($this->tabs())->map(fn ($label, $tab) => $this->forTab($tab)->count())->all();
+        return collect(self::LEAD_TABS)->map(fn ($label, $tab) => $this->forTab($tab)->count())->all();
     }
-
-    /** @return Collection<int, string> id => name of the brands this user works on here */
-    #[Computed]
-    public function clientOptions(): Collection
-    {
-        return $this->clientsHere(Client::query())->whereNull('archived_at')->orderBy('name')->pluck('name', 'id');
-    }
-
-    /** Designer: their brands with the file links (brief, strategy, branding). */
-    #[Computed]
-    public function brands(): Collection
-    {
-        return $this->roleKey() === 'designer'
-            ? $this->clientsHere(Client::query())->orderBy('name')->get(['id', 'name', 'field', ...array_keys(Client::LINKS)])
-            : collect();
-    }
-
-    // ---- One design --------------------------------------------------------
 
     #[Computed]
     public function opened(): ?Design
     {
         return $this->openId
-            ? $this->scoped()->with(['client', 'designer:id,name,specialty', 'content.writer:id,name', 'creative', 'events.user:id,name'])->find($this->openId)
+            ? $this->scoped()->with(['client', 'designer:id,name,specialty', 'content.writer:id,name', 'content.requester:id,name', 'creative', 'events.user:id,name'])->find($this->openId)
             : null;
     }
 
@@ -254,10 +178,8 @@ class Index extends Component
 
             return;
         }
-
-        // A Designer opening a design sent back for edits goes straight to the form.
-        if (app(DesignWorkflow::class)->canEdit(auth()->user(), $design) && $design->status === S::NeedsEdits) {
-            $this->edit($design->id);
+        if (! $this->isLead()) {
+            $this->openContent($design->content_id);
 
             return;
         }
@@ -278,19 +200,22 @@ class Index extends Component
 
     public function canReview(): bool
     {
-        return auth()->user()->isLead() && $this->opened?->status === S::AwaitingApproval;
+        return $this->isLead() && $this->opened?->status === S::AwaitingApproval;
     }
 
     public function approve(DesignWorkflow $workflow): void
     {
-        abort_unless(auth()->user()->isLead() && $this->opened, 403);
+        abort_unless($this->isLead() && $this->opened, 403);
         $design = $workflow->approve($this->opened, auth()->user(), $this->seenVersion);
-        $this->afterReview($design, 'اتوافق عليه وبقى متاح للأدمنز');
+        $message = $design->content?->status === ContentStatus::Approved
+            ? 'اتوافق عليه، والكرييتف بقى في البصة الأخيرة'
+            : 'اتوافق على الديزاين، ومستني تعديل الكونتنت';
+        $this->afterReview($design, $message);
     }
 
     public function reject(DesignWorkflow $workflow): void
     {
-        abort_unless(auth()->user()->isLead() && $this->opened, 403);
+        abort_unless($this->isLead() && $this->opened, 403);
         $this->validate(
             ['reason' => ['required', 'string', 'max:2000']],
             ['reason.required' => 'اكتب سبب طلب التعديل، عشان الديزاينر يعرف يعدّل إيه.'],
@@ -316,127 +241,137 @@ class Index extends Component
         $this->dispatch('toast', message: $message.'. خلّصت كل الديزاينات اللي مستنياك 🎉');
     }
 
-    // ---- Designer's form ---------------------------------------------------
+    // ---- Designer's calendar --------------------------------------------------------
 
-    public function create(): void
+    /** Contents the Lead gave this Designer. */
+    private function myContents(): Builder
     {
-        abort_unless(auth()->user()->isDesigner(), 403);
-        $this->resetValidation();
-        $this->reset('editingId', 'title', 'link', 'notes', 'confirmDelete', 'contentId');
-        $this->formClient = $this->clientFilter !== '' ? $this->clientFilter : ($this->clientOptions->count() === 1 ? $this->clientOptions->keys()->first() : '');
-        $this->showForm = true;
+        return Content::query()
+            ->where('designer_id', auth()->id())
+            ->where('status', ContentStatus::Approved->value)
+            ->whereHas('client', fn ($q) => $this->clientsHere($q));
     }
 
-    // ---- Content waiting for a design -------------------------------------------
-
-    public function claimContent(int $id, \App\Services\ContentWorkflow $workflow): void
+    /** @return list<CarbonImmutable> */
+    public function monthOptions(): array
     {
-        $content = $this->contentsForMe()->findOrFail($id);
-        $workflow->claim($content, auth()->user());
-        unset($this->items);
-        $this->dispatch('toast', message: 'تمام، الكونتنت ده بقى عليك');
+        return MonthBoard::monthOptions();
     }
 
-    public function unclaimContent(int $id, \App\Services\ContentWorkflow $workflow): void
+    public function monthDate(): CarbonImmutable
     {
-        $content = $this->contentsForMe()->findOrFail($id);
-        $workflow->unclaim($content, auth()->user());
-        unset($this->items);
-        $this->dispatch('toast', message: 'سبته، وبقى متاح لباقي الديزاينرز');
+        return MonthBoard::parseMonth($this->month, $this->monthOptions());
     }
 
-    /** Upload the design for a content (takes it if nobody did yet). */
-    public function designFor(int $id): void
+    public function goToMonth(string $value): void
     {
-        $content = $this->contentsForMe()->findOrFail($id);
-        $this->create();
-        $this->contentId = $content->id;
-        $this->formClient = $content->client_id;
-        $this->title = $content->title;
-        unset($this->formContent);
+        $this->month = MonthBoard::parseMonth($value, $this->monthOptions())->format('Y-m');
+        unset($this->board);
     }
 
     #[Computed]
-    public function formContent(): ?\App\Models\Content
+    public function board(): array
     {
-        return $this->contentId ? \App\Models\Content::with('client:id,name')->find($this->contentId) : null;
+        return app(MonthBoard::class)->forDesigner(auth()->user(), $this->monthDate(), $this->clientFilter !== '' ? (int) $this->clientFilter : null);
     }
 
-    public function edit(int $id): void
+    /** What's on the Designer now: no design yet, or a design sent back. Soonest first. */
+    #[Computed]
+    public function todo(): Collection
     {
-        $design = $this->scoped()->findOrFail($id);
-        abort_unless(app(DesignWorkflow::class)->canEdit(auth()->user(), $design), 403);
+        return $this->myContents()
+            ->designWorkOf(auth()->user())
+            ->where(fn ($q) => $q->whereDoesntHave('design')->orWhereHas('design', fn ($d) => $d->where('status', S::NeedsEdits->value)))
+            ->when($this->clientFilter !== '', fn ($q) => $q->where('client_id', (int) $this->clientFilter))
+            ->with(['client:id,name', 'design:id,content_id,status,rejection_reason'])
+            ->orderBy('date')->orderBy('id')->limit(100)->get();
+    }
 
+    /** Their brands with the file links (brief, strategy, branding). */
+    #[Computed]
+    public function brands(): Collection
+    {
+        return $this->isLead() ? collect() : $this->clientsHere(Client::query())->whereNull('archived_at')->orderBy('name')->get(['id', 'name', 'field', ...array_keys(Client::LINKS)]);
+    }
+
+    #[Computed]
+    public function content(): ?Content
+    {
+        return $this->contentId
+            ? $this->myContents()->with(['client', 'writer:id,name', 'requester:id,name', 'design.events.user:id,name', 'creative'])->find($this->contentId)
+            : null;
+    }
+
+    public function openContent(int $id): void
+    {
+        $content = $this->myContents()->with('design')->find($id);
+        if (! $content) {
+            $this->dispatch('toast', message: 'الكونتنت ده مش متاح ليك.', type: 'error');
+
+            return;
+        }
         $this->resetValidation();
         $this->reset('confirmDelete');
-        $this->showItem = false;
-        $this->editingId = $design->id;
-        $this->contentId = $design->content_id;
-        unset($this->formContent);
-        $this->formClient = $design->client_id;
-        $this->title = $design->title;
-        $this->link = $design->link;
-        $this->notes = (string) $design->notes;
-        unset($this->editing);
-        $this->showForm = true;
+        $this->contentId = $content->id;
+        $this->title = $content->design->title ?? $content->title;
+        $this->link = (string) ($content->design->link ?? '');
+        $this->notes = (string) ($content->design->notes ?? '');
+        unset($this->content);
+        $this->showContent = true;
     }
 
-    #[Computed]
-    public function editing(): ?Design
+    /** May the Designer upload or change the design of the open content? */
+    public function canSave(): bool
     {
-        return $this->editingId ? $this->scoped()->with('events.user:id,name')->find($this->editingId) : null;
+        $content = $this->content;
+        if (! $content) {
+            return false;
+        }
+
+        return $content->design
+            ? app(DesignWorkflow::class)->canEdit(auth()->user(), $content->design)
+            : app(DesignWorkflow::class)->canDesign(auth()->user(), $content);
     }
 
     public function save(DesignWorkflow $workflow): void
     {
-        abort_unless(auth()->user()->isDesigner(), 403);
+        abort_unless(auth()->user()->isDesigner() && $this->content && $this->canSave(), 403);
         $this->validate([
-            'formClient' => ($this->editingId || $this->contentId) ? ['nullable'] : ['required', 'integer', 'in:'.$this->clientOptions->keys()->implode(',')],
             'title' => ['required', 'string', 'max:150'],
             'link' => ['required', 'url:https,http', 'max:500'],
             'notes' => ['nullable', 'string', 'max:2000'],
-        ], ['formClient.required' => 'اختار البراند.', 'formClient.in' => 'اختار براند من البراندات اللي عليك.'], [
-            'formClient' => 'البراند', 'title' => 'العنوان', 'link' => 'اللينك', 'notes' => 'الملاحظات',
-        ]);
+        ], [], ['title' => 'العنوان', 'link' => 'اللينك', 'notes' => 'الملاحظات']);
 
         $data = $this->only('title', 'link', 'notes');
-        $user = auth()->user();
-
-        if ($this->editingId) {
-            $before = $this->editing->status;
-            $design = $workflow->update($this->editing, $user, $data);
+        $content = $this->content;
+        if ($content->design) {
+            $before = $content->design->status;
+            $workflow->update($content->design, auth()->user(), $data);
             $message = $before === S::NeedsEdits ? 'اتعدّل واتبعت للموافقة تاني' : 'اتحفظ';
         } else {
-            $content = $this->contentId ? $this->contentsForMe()->findOrFail($this->contentId) : null;
-            $design = $workflow->create($content ? $content->client : Client::findOrFail((int) $this->formClient), $user, $data, $content);
-            $message = $content ? 'اترفع، والكونتنت والديزاين اتبعتوا للـ Team Leader مع بعض' : 'اترفع واتبعت للـ Team Leader';
+            $workflow->create($content->client, auth()->user(), $data, $content);
+            $message = 'اترفع، والكونتنت والديزاين اتبعتوا للـ Team Leader مع بعض';
         }
 
-        $this->showForm = false;
-        unset($this->items, $this->counts);
-        if (in_array($this->tab, ['contents', 'needs_edits', 'available', 'used'], true) && $design->status === S::AwaitingApproval && $this->counts['needs_edits'] === 0) {
-            $this->tab = 'awaiting';
-        }
+        $this->showContent = false;
+        unset($this->board, $this->todo, $this->content);
         $this->dispatch('toast', message: $message);
     }
 
-    public function delete(DesignWorkflow $workflow): void
+    public function deleteDesign(DesignWorkflow $workflow): void
     {
-        abort_unless($this->editing, 404);
-        $workflow->delete($this->editing, auth()->user());
-        $this->showForm = false;
-        $this->editingId = null;
-        unset($this->items, $this->counts);
+        abort_unless($this->content?->design, 404);
+        $workflow->delete($this->content->design, auth()->user());
+        $this->showContent = false;
+        unset($this->board, $this->todo, $this->content);
         $this->dispatch('toast', message: 'اتمسح الديزاين');
     }
 
     public function render()
     {
-        $role = $this->roleKey();
-
         return view('livewire.designs.index', [
-            'role' => $role,
-            'workflow' => app(DesignWorkflow::class),
+            'role' => $this->isLead() ? 'lead' : 'designer',
+            'today' => PlanScheduler::today(),
         ])->layout('layouts.app')->title('الديزاينات');
     }
 }

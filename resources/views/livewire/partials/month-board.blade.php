@@ -1,3 +1,21 @@
+{{--
+    A month calendar of day items (MonthBoard). Expects:
+      $board     MonthBoard::forClient() / forDesigner()
+      $today     CarbonImmutable
+      $canFill   bool  empty plan days are clickable (calls emptySlot(slotId))
+      $canAdd    bool  a "+" on each future day (calls addOnDay('Y-m-d'))
+      $fillLabel string label of an empty plan day when clickable
+      $showClient bool  show the brand's name on each item (Designer's calendar)
+      $clickable callable(Content): bool, optional — items that can't be opened are shown flat
+    Items call openContent(id); legacy creatives (no content) dispatch open-creative.
+--}}
+@php
+    $showClient ??= false;
+    $clickable ??= fn ($c) => true;
+    $addTitle = fn ($d) => 'يوم إضافي '.$d->translatedFormat('j F');
+@endphp
+
+
 {{-- Desktop / tablet: month grid --}}
 <div class="hidden overflow-hidden rounded-2xl border border-ink-light-active md:block">
     <div class="grid grid-cols-7 bg-ink-light/70 text-center text-xs font-semibold text-ink-dark-active">
@@ -5,7 +23,7 @@
             <div class="py-3">{{ $dayName }}</div>
         @endforeach
     </div>
-    @foreach ($this->calendar['weeks'] as $week)
+    @foreach ($board['weeks'] as $week)
         <div class="grid grid-cols-7 border-t border-ink-light-active">
             @foreach ($week as $cell)
                 @php($isToday = $cell['date']->equalTo($today))
@@ -21,24 +39,15 @@
                             'text-ink' => ! $isToday && $cell['inMonth'],
                             'text-ink-muted' => ! $cell['inMonth'],
                         ])>{{ $cell['date']->day }}</span>
-                        @if ($canCreate && $cell['inMonth'])
-                            <button type="button" wire:click="$dispatch('open-creative', { date: '{{ $cell['date']->toDateString() }}' })"
+                        @if ($canAdd && $cell['inMonth'] && $cell['date']->gte($today))
+                            <button type="button" wire:click="addOnDay('{{ $cell['date']->toDateString() }}')"
                                 class="rounded-md p-1 text-ink-muted opacity-0 transition hover:bg-brand-light hover:text-brand-dark focus:opacity-100 group-hover:opacity-100"
-                                title="كرييتف إضافي يوم {{ $cell['date']->translatedFormat('j F') }}" aria-label="كرييتف إضافي يوم {{ $cell['date']->translatedFormat('j F') }}">
+                                title="{{ $addTitle($cell['date']) }}" aria-label="{{ $addTitle($cell['date']) }}">
                                 <x-lucide-plus class="size-4" />
                             </button>
                         @endif
                     </div>
-                    @if ($cell['slot'])
-                        @if ($cell['slot']->creative)
-                            @include('livewire.clients.partials.creative-chip', ['creative' => $cell['slot']->creative])
-                        @else
-                            @include('livewire.clients.partials.empty-slot', ['slot' => $cell['slot']])
-                        @endif
-                    @endif
-                    @foreach ($cell['extras'] as $extra)
-                        @include('livewire.clients.partials.creative-chip', ['creative' => $extra])
-                    @endforeach
+                    @include('livewire.partials.month-board-cell')
                 </div>
             @endforeach
         </div>
@@ -47,26 +56,19 @@
 
 {{-- Mobile: list of days that have something --}}
 <ul class="card divide-y divide-ink-light md:hidden">
-    @foreach ($this->calendar['days'] as $cell)
+    @forelse ($board['days'] as $cell)
         <li class="px-4 py-3" wire:key="md-{{ $cell['date']->toDateString() }}">
             <div class="mb-2 flex items-center justify-between">
                 <span @class(['text-sm font-semibold', 'text-brand-dark' => $cell['date']->equalTo($today)])>{{ $cell['date']->translatedFormat('l j F') }}</span>
-                @if ($canCreate)
-                    <button type="button" wire:click="$dispatch('open-creative', { date: '{{ $cell['date']->toDateString() }}' })" class="rounded-md p-1 text-ink-dark hover:bg-brand-light" aria-label="كرييتف إضافي يوم {{ $cell['date']->translatedFormat('j F') }}"><x-lucide-plus class="size-4" /></button>
+                @if ($canAdd && $cell['date']->gte($today))
+                    <button type="button" wire:click="addOnDay('{{ $cell['date']->toDateString() }}')" class="rounded-md p-1 text-ink-dark hover:bg-brand-light" aria-label="{{ $addTitle($cell['date']) }}"><x-lucide-plus class="size-4" /></button>
                 @endif
             </div>
             <div class="space-y-1.5">
-                @if ($cell['slot'])
-                    @if ($cell['slot']->creative)
-                        @include('livewire.clients.partials.creative-chip', ['creative' => $cell['slot']->creative])
-                    @else
-                        @include('livewire.clients.partials.empty-slot', ['slot' => $cell['slot']])
-                    @endif
-                @endif
-                @foreach ($cell['extras'] as $extra)
-                    @include('livewire.clients.partials.creative-chip', ['creative' => $extra])
-                @endforeach
+                @include('livewire.partials.month-board-cell')
             </div>
         </li>
-    @endforeach
+    @empty
+        <li class="px-4 py-8 text-center text-sm text-ink-soft">مفيش حاجة في الشهر ده</li>
+    @endforelse
 </ul>

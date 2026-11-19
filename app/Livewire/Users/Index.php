@@ -35,7 +35,7 @@ class Index extends Component
     public string $email = '';
 
     /** @var list<string> */
-    public array $roles = ['admin'];
+    public array $roles = ['content_creator'];
 
     /** Removed role => user id taking over the open work in it. @var array<string, int|string> */
     public array $handover = [];
@@ -102,7 +102,7 @@ class Index extends Component
     {
         $this->resetValidation();
         $this->reset('editingId', 'name', 'email', 'handover', 'handoverNeeded');
-        $this->roles = [Role::Admin->value];
+        $this->roles = [Role::ContentCreator->value];
         $this->specialty = Specialty::Graphic->value;
         $this->password = $this->generatePassword();
         $this->showForm = true;

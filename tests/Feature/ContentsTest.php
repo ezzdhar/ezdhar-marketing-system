@@ -3,9 +3,9 @@
 namespace Tests\Feature;
 
 use App\Enums\ContentStatus;
+use App\Enums\CreativeStatus;
 use App\Enums\DesignStatus;
 use App\Livewire\Contents\Index as Contents;
-use App\Livewire\Creatives\CreativeForm;
 use App\Livewire\Designs\Index as Designs;
 use App\Models\Client;
 use App\Models\Content;
@@ -25,13 +25,12 @@ use Livewire\Livewire;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 use Tests\TestCase;
 
+/** The Content Creator's calendar, the Lead's review and the Designer it goes to. */
 class ContentsTest extends TestCase
 {
     use RefreshDatabase;
 
     private User $lead;
-
-    private User $admin;
 
     private User $writer;
 
@@ -48,15 +47,13 @@ class ContentsTest extends TestCase
         $this->seed();
         $this->lead = User::withRole('lead')->first();
         $this->lead->update(['must_change_password' => false]);
-        $this->admin = User::factory()->admin()->create();
         $this->writer = User::factory()->create(['name' => 'ريم', 'roles' => ['content_creator']]);
         $this->video = User::factory()->designer('video')->create(['name' => 'كريم']);
         $this->graphic = User::factory()->designer('graphic')->create(['name' => 'هبة']);
 
-        $this->client = Client::factory()->create(['name' => 'أورجانيكو']);
+        $this->client = Client::factory()->create(['name' => 'أورجانيكو', 'default_tov' => 'TOV العميل']);
         $this->client->platforms()->sync(Platform::limit(2)->pluck('id'));
         $this->client->syncTeam([
-            'admin' => [$this->admin->id],
             'content_creator' => [$this->writer->id],
             'designer' => [$this->video->id, $this->graphic->id],
         ]);
@@ -69,143 +66,180 @@ class ContentsTest extends TestCase
         return app(ContentWorkflow::class);
     }
 
-    private function approvedContent(string $type = 'video'): Content
+    private function designs(): DesignWorkflow
     {
-        $c = $this->contents()->create($this->client, $this->writer, ['title' => 'ريل العرض', 'body' => "خصم 20% 🌿\nاطلب دلوقتي", 'type' => $type]);
+        return app(DesignWorkflow::class);
+    }
 
-        return $this->contents()->approve($c, $this->lead);
+    private function slot(string $date = '2026-11-22'): Slot
+    {
+        return Slot::where('client_id', $this->client->id)->where('date', $date)->firstOrFail();
+    }
+
+    private function approvedContent(string $type = 'video', ?User $designer = null): Content
+    {
+        $c = $this->contents()->create($this->client, $this->writer, ['title' => 'ريل العرض', 'body' => "خصم 20% 🌿\nاطلب دلوقتي", 'type' => $type], $this->slot());
+
+        return $this->contents()->approve($c, $this->lead, ($designer ?? ($type === 'video' ? $this->video : $this->graphic))->id);
     }
 
     public function test_content_creator_only_reaches_the_contents_page(): void
     {
         $this->actingAs($this->writer)->get('/')->assertRedirect(route('contents.index'));
-        $this->actingAs($this->writer)->get(route('contents.index'))->assertOk();
+        $this->actingAs($this->writer)->get(route('contents.index'))->assertOk()->assertSee('أورجانيكو');
         $this->actingAs($this->writer)->get(route('clients.index'))->assertForbidden();
         $this->actingAs($this->writer)->get(route('designs.index'))->assertForbidden();
-        $this->actingAs($this->admin)->get(route('contents.index'))->assertForbidden();
         $this->actingAs($this->lead)->get(route('contents.index'))->assertOk();
     }
 
-    public function test_writer_submits_lead_requests_edits_writer_fixes(): void
+    public function test_writer_writes_a_plan_day_with_its_own_tov_and_references(): void
     {
         Livewire::actingAs($this->writer)->test(Contents::class)
-            ->call('create')
+            ->assertSet('clientFilter', $this->client->id)
+            ->assertSee('اكتب بوست الخطة')
+            ->call('emptySlot', $this->slot()->id)
+            ->assertSet('showForm', true)
+            ->assertSet('tov', '') // not the client's
             ->set('title', 'ريل العرض')->set('type', 'video')->set('body', '')
             ->call('save')->assertHasErrors('body')
             ->set('body', 'خصم 20%')
-            ->call('save')->assertHasNoErrors()
-            ->assertSet('tab', 'awaiting');
+            ->set('tov', 'حماسي')
+            ->set('references.0', 'not a link')
+            ->call('save')->assertHasErrors('references.0')
+            ->set('references.0', 'https://behance.net/a')
+            ->call('addReference')
+            ->set('references.1', 'https://pinterest.com/b')
+            ->call('addReference')
+            ->call('save')->assertHasNoErrors();
 
         $content = Content::first();
         $this->assertSame(ContentStatus::AwaitingApproval, $content->status);
-        $this->assertSame('video', $content->type->value);
+        $this->assertSame($this->slot()->id, $content->slot_id);
+        $this->assertSame('2026-11-22', $content->date->toDateString());
+        $this->assertSame('حماسي', $content->tov);
+        $this->assertSame(['https://behance.net/a', 'https://pinterest.com/b'], $content->referenceList()); // the empty one is dropped
         $this->assertTrue(UserNotification::where('user_id', $this->lead->id)->where('type', 'content_submitted')->exists());
+
+        // One content per plan day.
+        $this->expectException(ValidationException::class);
+        $this->contents()->create($this->client, $this->writer, ['title' => 'b', 'body' => 'b', 'type' => 'graphic'], $this->slot());
+    }
+
+    public function test_writer_adds_an_extra_day_but_not_in_the_past(): void
+    {
+        $page = Livewire::actingAs($this->writer)->test(Contents::class)
+            ->call('addOnDay', '2026-11-22')
+            ->assertSet('date', '2026-11-22')
+            ->set('title', 'بوست المناسبة')->set('body', 'كل سنة وانتم طيبين')
+            ->call('save')->assertHasNoErrors();
+
+        $extra = Content::first();
+        $this->assertTrue($extra->isExtra());
+        $this->assertSame('2026-11-22', $extra->date->toDateString());
+
+        $page->call('writeExtra')->set('date', '2026-11-10')->set('title', 'x')->set('body', 'x')
+            ->call('save')->assertHasErrors('date');
+        $this->assertSame(1, Content::count());
+    }
+
+    public function test_lead_approves_picking_the_designer_or_asks_for_edits(): void
+    {
+        $content = $this->contents()->create($this->client, $this->writer, ['title' => 'ريل', 'body' => 'x', 'type' => 'video'], $this->slot());
 
         Livewire::actingAs($this->lead)->test(Contents::class)
             ->call('open', $content->id)
+            ->assertSet('designerId', $this->video->id) // the only video Designer
             ->set('rejecting', true)->call('reject')->assertHasErrors('reason')
             ->set('reason', 'اكتب السعر')->call('reject')->assertHasNoErrors();
         $this->assertSame(ContentStatus::NeedsEdits, $content->fresh()->status);
         $this->assertTrue(UserNotification::where('user_id', $this->writer->id)->where('type', 'content_rejected')->exists());
 
         Livewire::actingAs($this->writer)->test(Contents::class)
-            ->assertSet('tab', 'needs_edits')
-            ->call('open', $content->id)->assertSet('showForm', true)->assertSee('اكتب السعر')
-            ->set('body', 'خصم 20% بـ 100 جنيه')->call('save')->assertHasNoErrors();
+            ->assertSee('اكتب السعر')
+            ->call('edit', $content->id)->assertSet('showForm', true)
+            ->set('body', 'بـ 100 جنيه')->call('save')->assertHasNoErrors();
         $this->assertSame(ContentStatus::AwaitingApproval, $content->fresh()->status);
-        $this->assertSame('resubmitted', $content->events()->first()->type);
-    }
 
-    public function test_approved_content_reaches_only_designers_of_its_type(): void
-    {
-        $content = $this->approvedContent('video');
+        // A Designer of another type is refused.
+        try {
+            $this->contents()->approve($content->fresh(), $this->lead, $this->graphic->id);
+            $this->fail('A graphic Designer cannot take a video.');
+        } catch (ValidationException) {
+        }
 
+        Livewire::actingAs($this->lead)->test(Contents::class)
+            ->call('open', $content->id)->call('approve')->assertHasNoErrors();
+        $this->assertSame($this->video->id, $content->fresh()->designer_id);
         $this->assertTrue(UserNotification::where('user_id', $this->video->id)->where('type', 'content_ready')->exists());
         $this->assertFalse(UserNotification::where('user_id', $this->graphic->id)->where('type', 'content_ready')->exists());
-
-        Livewire::actingAs($this->video)->test(Designs::class)->assertSet('tab', 'contents')->assertSee('ريل العرض');
-        Livewire::actingAs($this->graphic)->test(Designs::class)->call('setTab', 'contents')->assertDontSee('ريل العرض');
-
-        $this->expectException(HttpException::class);
-        $this->contents()->claim($content, $this->graphic);
     }
 
-    public function test_designer_takes_content_uploads_design_reviewed_together_then_admin_gets_both(): void
+    public function test_designer_sees_their_content_uploads_and_the_lead_reviews_both(): void
     {
         $content = $this->approvedContent('video');
-        $other = User::factory()->designer('video')->create();
-        $this->client->members()->attach($other->id, ['role' => 'designer']);
 
-        // Take it: another video designer no longer sees it.
-        Livewire::actingAs($this->video)->test(Designs::class)->call('claimContent', $content->id)->assertHasNoErrors();
-        $this->assertSame($this->video->id, $content->fresh()->designer_id);
-        Livewire::actingAs($other)->test(Designs::class)->call('setTab', 'contents')->assertDontSee('ريل العرض');
-
-        // Upload the design for it.
+        Livewire::actingAs($this->graphic)->test(Designs::class)->assertDontSee('ريل العرض');
         Livewire::actingAs($this->video)->test(Designs::class)
-            ->call('designFor', $content->id)
-            ->assertSet('contentId', $content->id)
+            ->assertSee('ريل العرض')
+            ->call('openContent', $content->id)
             ->assertSee('خصم 20%')
             ->set('link', 'https://drive.google.com/reel')
             ->call('save')->assertHasNoErrors();
 
         $design = Design::first();
         $this->assertSame($content->id, $design->content_id);
-        $this->assertSame('video', $design->type->value);
         $this->assertSame(DesignStatus::AwaitingApproval, $design->status);
 
-        // Reviewed together; edits go to the designer.
+        // Only the Designer it was given to.
+        try {
+            $this->designs()->create($this->client, $this->graphic, ['link' => 'https://x.com/b'], $content->fresh());
+            $this->fail('Another Designer must be refused');
+        } catch (ValidationException|HttpException) {
+            $this->assertSame(1, Design::count());
+        }
+
         Livewire::actingAs($this->lead)->test(Designs::class)
             ->call('open', $design->id)->assertSee('خصم 20%')->assertSee('بتوافق على الكونتنت والديزاين مع بعض')
             ->set('reason', 'الفيديو أقصر')->call('reject')->assertHasNoErrors();
         $this->assertSame(DesignStatus::NeedsEdits, $design->fresh()->status);
-        $this->assertSame(ContentStatus::Approved, $content->fresh()->status);
-        $this->assertTrue(UserNotification::where('user_id', $this->video->id)->where('type', 'design_rejected')->exists());
 
-        $this->designs()->update($design->fresh(), $this->video, ['link' => 'https://drive.google.com/reel-15s']);
-        $this->designs()->approve($design->fresh(), $this->lead);
+        Livewire::actingAs($this->video)->test(Designs::class)
+            ->assertSee('الفيديو أقصر')
+            ->call('openContent', $content->id)
+            ->set('link', 'https://drive.google.com/reel-15s')
+            ->call('save')->assertHasNoErrors();
+
+        Livewire::actingAs($this->lead)->test(Designs::class)->call('open', $design->id)->call('approve')->assertHasNoErrors();
+        $creative = $content->fresh()->creative;
+        $this->assertSame(CreativeStatus::AwaitingApproval, $creative->status);
+        $this->assertSame('https://drive.google.com/reel-15s', $creative->design_link);
         $this->assertTrue(UserNotification::where('user_id', $this->writer->id)->where('type', 'design_approved')->exists());
-        $this->assertTrue(UserNotification::where('user_id', $this->admin->id)->where('type', 'design_approved')->exists());
-
-        // The Admin picks it: link and caption come from the design and its content.
-        $slot = Slot::where('client_id', $this->client->id)->where('date', '2026-11-22')->first();
-        Livewire::actingAs($this->admin)->test(CreativeForm::class, ['clientId' => $this->client->id])
-            ->call('open', null, $slot->id)
-            ->set('design_id', $design->id)
-            ->assertSet('design_link', 'https://drive.google.com/reel-15s')
-            ->assertSet('caption', "خصم 20% 🌿\nاطلب دلوقتي")
-            ->call('submit')->assertHasNoErrors();
-        $this->assertSame($design->id, $slot->creative()->first()->design_id);
-
-        // The writer sees it as ready.
-        Livewire::actingAs($this->writer)->test(Contents::class)->call('setTab', 'done')->assertSee('ريل العرض');
+        $this->assertSame('final_look', $content->fresh()->stage());
     }
 
-    public function test_one_design_per_content_and_only_the_taker_uploads(): void
+    public function test_lead_changes_the_designer_until_the_design_is_uploaded(): void
     {
-        $content = $this->approvedContent('video');
         $other = User::factory()->designer('video')->create();
         $this->client->members()->attach($other->id, ['role' => 'designer']);
+        $content = $this->approvedContent('video');
 
-        $this->designs()->create($this->client, $this->video, ['link' => 'https://x.com/a'], $content);
+        $this->contents()->assignDesigner($content, $this->lead, $other->id);
+        $this->assertSame($other->id, $content->fresh()->designer_id);
+        $this->assertTrue(UserNotification::where('user_id', $this->video->id)->where('type', 'content_unassigned')->exists());
 
-        try {
-            $this->designs()->create($this->client, $other, ['link' => 'https://x.com/b'], $content->fresh());
-            $this->fail('A second designer should be refused');
-        } catch (ValidationException) {
-            $this->assertSame(1, Design::count());
-        }
+        $this->designs()->create($this->client, $other, ['link' => 'https://x.com/a'], $content->fresh());
+        $this->expectException(ValidationException::class);
+        $this->contents()->assignDesigner($content->fresh(), $this->lead, $this->video->id);
     }
 
-    public function test_open_content_and_taken_content_move_on_handover(): void
+    public function test_open_content_and_design_work_move_on_handover(): void
     {
-        $open = $this->contents()->create($this->client, $this->writer, ['title' => 'لسه', 'body' => 'x', 'type' => 'graphic']);
+        $open = $this->contents()->create($this->client, $this->writer, ['title' => 'لسه', 'body' => 'x', 'type' => 'graphic'], $this->slot('2026-11-25'));
         $taken = $this->approvedContent('video');
-        $this->contents()->claim($taken, $this->video);
 
         $workload = app(EmployeeWorkload::class);
-        $this->assertSame(['كونتنت واحد لسه ما اتوافقش عليه'], $workload->openItems($this->writer));
-        $this->assertSame(['كونتنت واحد واخده ولسه ما رفعش الديزاين'], $workload->openItems($this->video));
+        $this->assertSame(['كونتنت واحد لسه ما اتوافقش عليه (أو مطلوب يكتبه)'], $workload->openItems($this->writer));
+        $this->assertSame(['كونتنت واحد عليه ولسه ما رفعش الديزاين'], $workload->openItems($this->video));
 
         $writer2 = User::factory()->create(['roles' => ['content_creator']]);
         $video2 = User::factory()->designer('video')->create();
@@ -216,10 +250,5 @@ class ContentsTest extends TestCase
         $this->assertSame($video2->id, $taken->fresh()->designer_id);
         $this->assertTrue($this->client->hasMember($writer2, \App\Enums\Role::ContentCreator));
         $this->assertFalse($workload->hasOpenWork($this->writer));
-    }
-
-    private function designs(): DesignWorkflow
-    {
-        return app(DesignWorkflow::class);
     }
 }

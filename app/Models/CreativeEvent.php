@@ -11,13 +11,13 @@ class CreativeEvent extends Model
     public const UPDATED_AT = null;
 
     public const LABELS = [
-        'created' => 'عمل الكرييتف',
+        'created' => 'اتعمل الكرييتف',
         'updated' => 'عدّل الكرييتف',
         'submitted' => 'بعته للموافقة',
         'resubmitted' => 'عدّله وبعته للموافقة تاني',
         'edited_after_approval' => 'عدّله بعد الموافقة فرجع للموافقة',
         'approved' => 'وافق عليه',
-        'rejected' => 'طلب تعديل',
+        'rejected' => 'رجّعه للتعديل',
         'published' => 'نشره',
         'unpublished' => 'لغى النشر',
         'reassigned' => 'نقل الكرييتف',

@@ -14,13 +14,14 @@ use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 /**
- * Designers' uploads. A design is for a brand, not a day:
+ * Designers' uploads. A Designer works only from a content the Lead gave them, so each design
+ * belongs to one content (one day):
  *
- *   Designer uploads → awaiting_approval → (Lead) approved → an Admin uses it in one creative
+ *   Designer uploads → awaiting_approval → (Lead, with the text) approved → the day's creative (final look)
  *                                        → (Lead) needs_edits, reason required → Designer fixes → awaiting_approval
  *
- * The Designer can edit or delete it until it is approved; then it is read-only.
- * Every change writes a design_events row.
+ * The final look can send an approved design back for edits too. The Designer can edit or
+ * delete it until it is approved. Every change writes a design_events row.
  */
 class DesignWorkflow
 {
@@ -35,6 +36,11 @@ class DesignWorkflow
         return ! $client->isArchived() && $client->hasDesigner($user);
     }
 
+    public function canDesign(User $user, Content $content): bool
+    {
+        return app(ContentWorkflow::class)->canDesign($user, $content) && ! $content->design()->exists();
+    }
+
     /** The Designer who uploaded it, while it is not approved yet. */
     public function canEdit(User $user, Design $design): bool
     {
@@ -47,38 +53,33 @@ class DesignWorkflow
 
     /**
      * @param  array<string, mixed>  $data  title, link, notes
-     * @param  Content|null  $content  a Content Creator's approved text this design is made for;
-     *                                 then the Lead reviews both together
+     * @param  Content  $content  the approved text the Lead gave this Designer; the Lead reviews both together
      */
-    public function create(Client $client, User $by, array $data, ?Content $content = null): Design
+    public function create(Client $client, User $by, array $data, Content $content): Design
     {
-        $this->authorize($this->canCreate($by, $client));
-        if ($content && ! isset($data['title'])) {
+        abort_unless($content->client_id === $client->id, 404);
+        if (! isset($data['title']) || trim((string) $data['title']) === '') {
             $data['title'] = $content->title;
         }
         $data = $this->only($data, required: true);
 
         return DB::transaction(function () use ($client, $by, $data, $content) {
-            if ($content) {
-                abort_unless($content->client_id === $client->id, 404);
-                $content = app(ContentWorkflow::class)->claim($content, $by); // locks it; refuses if someone else took it
-                if (Design::where('content_id', $content->id)->exists()) {
-                    throw ValidationException::withMessages(['link' => 'الكونتنت ده اترفعله ديزاين بالفعل.']);
-                }
+            $content = Content::with('client')->lockForUpdate()->findOrFail($content->id);
+            if (Design::where('content_id', $content->id)->exists()) {
+                throw ValidationException::withMessages(['link' => 'الكونتنت ده اترفعله ديزاين بالفعل.']);
             }
+            $this->authorize($this->canDesign($by, $content));
 
             $design = Design::create($data + [
                 'client_id' => $client->id,
                 'designer_id' => $by->id,
-                'content_id' => $content?->id,
-                'type' => $content?->type ?? $by->specialty ?? Specialty::Graphic,
+                'content_id' => $content->id,
+                'type' => $content->type,
                 'status' => S::AwaitingApproval,
                 'submitted_at' => now(),
             ]);
-            $this->log($design, $by, 'submitted', $content ? 'على كونتنت "'.$content->title.'"' : null);
-            if ($content) {
-                app(ContentWorkflow::class)->log($content, $by, 'designed');
-            }
+            $this->log($design, $by, 'submitted', 'على كونتنت "'.$content->title.'"');
+            app(ContentWorkflow::class)->log($content, $by, 'designed');
             $this->notifyLead($design, $by, again: false);
 
             return $design;
@@ -121,6 +122,9 @@ class DesignWorkflow
         DB::transaction(function () use ($design, $by) {
             $design = $this->fresh($design);
             $this->authorize($this->canEdit($by, $design));
+            if ($design->creative()->exists()) {
+                throw ValidationException::withMessages(['link' => 'الديزاين ده عليه كرييتف. عدّله بدل ما تمسحه.']);
+            }
             $design->delete();
         });
     }
@@ -145,18 +149,18 @@ class DesignWorkflow
             $design->fill(['status' => S::Approved, 'approved_at' => now(), 'approved_by' => $by->id, 'rejection_reason' => null])->save();
             $this->log($design, $by, 'approved');
 
-            if ($design->content?->writer) {
-                $this->notifier->send($design->content->writer, 'design_approved', 'اتوافق على الكونتنت "'.$design->content->title.'" مع الديزاين بتاعه ('.$design->client->name.')، وراحوا للأدمن', route('contents.index', ['content' => $design->content_id]));
+            $content = $design->content;
+            if ($content?->writer) {
+                $this->notifier->send($content->writer, 'design_approved', 'اتوافق على "'.$content->title.'" مع الديزاين بتاعه ('.$design->client->name.')', app(ContentWorkflow::class)->url($content));
             }
             if ($design->designer) {
-                $this->notifier->send($design->designer, 'design_approved', 'اتوافق على "'.$design->title.'" ('.$design->client->name.')', route('designs.index', ['tab' => 'approved']));
+                $this->notifier->send($design->designer, 'design_approved', 'اتوافق على "'.$design->title.'" ('.$design->client->name.')', route('designs.index', ['content' => $design->content_id]));
             }
-            $this->notifier->send(
-                $design->client->admins()->get(),
-                'design_approved',
-                'ديزاين جديد جاهز لـ '.$design->client->name.': "'.$design->title.'". اختاره من فورم الكرييتف وحدد يومه.',
-                route('designs.index', ['tab' => 'available', 'client' => $design->client_id]),
-            );
+            // The text is approved too unless it was sent back meanwhile: then the creative
+            // waits for the writer's fix.
+            if ($content && $content->status === \App\Enums\ContentStatus::Approved) {
+                app(CreativeWorkflow::class)->fromContent($content, $design, $by);
+            }
 
             return $design;
         });
@@ -175,15 +179,26 @@ class DesignWorkflow
             $this->expect($design, S::AwaitingApproval);
             $this->expectVersion($design, $seenVersion);
 
-            $design->fill(['status' => S::NeedsEdits, 'rejection_reason' => $reason])->save();
-            $this->log($design, $by, 'rejected', $reason);
-
-            if ($design->designer) {
-                $this->notifier->send($design->designer, 'design_rejected', '"'.$design->title.'" ('.$design->client->name.') محتاج تعديل: '.Str::limit($reason, 140), route('designs.index', ['design' => $design->id]));
-            }
+            $this->sendBack($design, $by, $reason);
 
             return $design;
         });
+    }
+
+    /** Back to the Designer with a reason: from the Lead's review or from the final look. */
+    public function sendBack(Design $design, User $by, string $reason, bool $fromFinalLook = false): void
+    {
+        $design->fill(['status' => S::NeedsEdits, 'rejection_reason' => $reason])->save();
+        $this->log($design, $by, 'rejected', $reason);
+
+        if ($design->designer) {
+            $this->notifier->send(
+                $design->designer,
+                'design_rejected',
+                '"'.$design->title.'" ('.$design->client->name.')'.($fromFinalLook ? ' رجعلك من البصة الأخيرة' : '').' محتاج تعديل: '.Str::limit($reason, 140),
+                route('designs.index', ['content' => $design->content_id, 'design' => $design->id]),
+            );
+        }
     }
 
     // ---- Helpers -----------------------------------------------------------

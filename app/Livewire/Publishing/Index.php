@@ -105,7 +105,7 @@ class Index extends Component
         $limit = $this->tab === 'published' ? self::PUBLISHED_LIMIT : 200;
 
         return $this->forTab($this->tab)
-            ->with(['client:id,name', 'client.platforms', 'admin:id,name', 'publisher:id,name'])
+            ->with(['client:id,name', 'client.platforms', 'content:id,writer_id', 'content.writer:id,name', 'publisher:id,name'])
             ->limit($limit)->get();
     }
 
@@ -143,7 +143,7 @@ class Index extends Component
     public function opened(): ?Creative
     {
         return $this->openId
-            ? $this->scoped()->with(['client.platforms', 'admin:id,name', 'publisher:id,name', 'events.user:id,name'])->find($this->openId)
+            ? $this->scoped()->with(['client.platforms', 'content.writer:id,name', 'content.designer:id,name', 'publisher:id,name', 'events.user:id,name'])->find($this->openId)
             : null;
     }
 

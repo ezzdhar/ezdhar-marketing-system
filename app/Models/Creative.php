@@ -20,8 +20,8 @@ class Creative extends Model
     public const AT_RISK_DAYS = 2;
 
     protected $fillable = [
-        'client_id', 'slot_id', 'design_id', 'date', 'title', 'design_link', 'caption', 'tov', 'notes',
-        'status', 'rejection_reason', 'admin_id', 'created_by',
+        'client_id', 'slot_id', 'design_id', 'content_id', 'date', 'title', 'design_link', 'caption', 'tov', 'notes',
+        'status', 'rejection_reason', 'returned_to', 'admin_id', 'created_by',
         'submitted_at', 'approved_at', 'approved_by', 'published_at', 'published_by',
     ];
 
@@ -52,6 +52,13 @@ class Creative extends Model
         return $this->belongsTo(Design::class);
     }
 
+    /** The Content Creator's content this creative was made from. */
+    public function content(): BelongsTo
+    {
+        return $this->belongsTo(Content::class);
+    }
+
+    /** Legacy: the Admin who made it, before contents decided the days. */
     public function admin(): BelongsTo
     {
         return $this->belongsTo(User::class, 'admin_id');

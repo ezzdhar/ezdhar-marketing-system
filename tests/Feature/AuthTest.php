@@ -26,7 +26,7 @@ class AuthTest extends TestCase
 
     public function test_each_role_lands_on_its_home(): void
     {
-        foreach (['lead' => '/dashboard', 'admin' => '/clients', 'moderator' => '/publishing'] as $role => $home) {
+        foreach (['lead' => '/dashboard', 'moderator' => '/publishing', 'contentCreator' => '/contents'] as $role => $home) {
             $user = User::factory()->{$role}()->create(['password' => 'secret-123']);
 
             Livewire::test(Login::class)
@@ -80,7 +80,7 @@ class AuthTest extends TestCase
 
     public function test_user_deactivated_mid_session_is_signed_out(): void
     {
-        $user = User::factory()->admin()->create();
+        $user = User::factory()->moderator()->create();
         $this->actingAs($user);
         $user->update(['active' => false]);
 
@@ -90,7 +90,7 @@ class AuthTest extends TestCase
 
     public function test_temporary_password_forces_change_before_anything_else(): void
     {
-        $user = User::factory()->admin()->mustChangePassword()->create(['password' => 'temp-pass-1']);
+        $user = User::factory()->moderator()->mustChangePassword()->create(['password' => 'temp-pass-1']);
         $this->actingAs($user);
 
         $this->get('/clients')->assertRedirect('/password/change');
@@ -104,7 +104,7 @@ class AuthTest extends TestCase
         Livewire::test(ChangePassword::class)
             ->set('password', 'my-new-pass')->set('password_confirmation', 'my-new-pass')
             ->call('save')
-            ->assertRedirect('/clients');
+            ->assertRedirect('/publishing');
 
         $this->assertFalse($user->fresh()->must_change_password);
         $this->get('/clients')->assertOk();

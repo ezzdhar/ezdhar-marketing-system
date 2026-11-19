@@ -19,15 +19,15 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Validation\ValidationException;
 use Livewire\Livewire;
 use Symfony\Component\HttpKernel\Exception\HttpException;
+use Tests\Feature\Concerns\MakesDays;
 use Tests\TestCase;
 
 class PublishingTest extends TestCase
 {
+    use MakesDays;
     use RefreshDatabase;
 
     private User $lead;
-
-    private User $admin;
 
     private User $mod;
 
@@ -41,16 +41,17 @@ class PublishingTest extends TestCase
         $this->seed();
         $this->lead = User::withRole('lead')->first();
         $this->lead->update(['must_change_password' => false]);
-        $this->admin = User::factory()->admin()->create(['name' => 'منى علي']);
         $this->mod = User::factory()->moderator()->create(['name' => 'سارة']);
-        $this->client = $this->makeClient('أورجانيكو', [$this->admin, $this->mod]);
+        $this->client = $this->makeClient('أورجانيكو', [$this->mod]);
     }
 
     private function makeClient(string $name, array $members = []): Client
     {
         $client = Client::factory()->create(['name' => $name]);
         $client->platforms()->sync(Platform::limit(2)->pluck('id'));
-        $client->members()->sync(collect($members)->pluck('id'));
+        foreach ($members as $m) {
+            $client->members()->attach($m->id, ['role' => $m->role->value]);
+        }
         app(PlanScheduler::class)->createInitialPlan($client, 10, CarbonImmutable::parse('2026-11-01'), null);
         app(PlanScheduler::class)->ensureMonth($client->fresh(), CarbonImmutable::parse('2026-11-01'));
 
@@ -66,10 +67,8 @@ class PublishingTest extends TestCase
     {
         $client ??= $this->client;
         $slot = Slot::where('client_id', $client->id)->where('date', $date)->firstOrFail();
-        $c = $this->workflow()->create($client, $this->admin, ['title' => $title, 'design_link' => 'https://figma.com/x', 'caption' => 'كابشن '.$title], $slot);
-        $c = $this->workflow()->submit($c, $this->admin);
 
-        return $this->workflow()->approve($c, $this->lead);
+        return $this->approvedCreative($client, $slot, data: ['title' => $title, 'body' => 'كابشن '.$title]);
     }
 
     /** @return array<int, string> a post link for every platform of the client */
@@ -81,7 +80,7 @@ class PublishingTest extends TestCase
     public function test_only_moderators_open_the_publishing_page(): void
     {
         $this->actingAs($this->lead)->get(route('publishing.index'))->assertForbidden();
-        $this->actingAs($this->admin)->get(route('publishing.index'))->assertForbidden();
+        $this->actingAs(User::factory()->contentCreator()->create())->get(route('publishing.index'))->assertForbidden();
         $this->actingAs($this->mod)->get(route('publishing.index'))->assertOk()->assertSee('المنشورات');
         $this->actingAs($this->mod)->get('/')->assertRedirect(route('publishing.index'));
     }
@@ -94,11 +93,10 @@ class PublishingTest extends TestCase
         $done = $this->workflow()->publish($this->approved('2026-11-13', 'بوست اتنشر'), $this->mod, null, $this->links());
 
         // Not approved yet: not in the queue, but counted as pending today.
-        $extra = $this->workflow()->create($this->client, $this->admin, ['title' => 'مناسبة', 'design_link' => 'https://figma.com/y'], null, CarbonImmutable::parse('2026-11-19'));
-        $this->workflow()->submit($extra, $this->admin);
+        $this->finalLook($this->client, null, '2026-11-19', ['title' => 'مناسبة']);
 
         // Another client the Moderator is not on.
-        $this->approved('2026-11-19', 'عميل تاني', $this->makeClient('تاني', [$this->admin]));
+        $this->approved('2026-11-19', 'عميل تاني', $this->makeClient('تاني'));
 
         $c = Livewire::actingAs($this->mod)->test(Publishing::class)
             ->assertSet('tab', 'today')
@@ -122,7 +120,7 @@ class PublishingTest extends TestCase
         Livewire::actingAs($this->mod)->test(Publishing::class)->assertSet('tab', 'late')->assertSee('بوست متأخر');
     }
 
-    public function test_moderator_confirms_publish_and_admin_and_lead_are_notified(): void
+    public function test_moderator_confirms_publish_and_the_team_and_lead_are_notified(): void
     {
         $c = $this->approved('2026-11-19', 'بوست النهاردة');
 
@@ -152,14 +150,15 @@ class PublishingTest extends TestCase
             ->call('open', $c->id)->assertSee('لينكات البوست بعد النشر')->assertSee('https://instagram.com/p/');
         $this->assertNotNull($c->published_at);
         $this->assertSame('published', $c->events()->first()->type);
-        $this->assertTrue(UserNotification::where('user_id', $this->admin->id)->where('type', 'creative_published')->exists());
+        $this->assertTrue(UserNotification::where('user_id', $this->dayWriter->id)->where('type', 'creative_published')->exists());
+        $this->assertTrue(UserNotification::where('user_id', $this->dayDesigner->id)->where('type', 'creative_published')->exists());
         $this->assertTrue(UserNotification::where('user_id', $this->lead->id)->where('type', 'creative_published')->exists());
 
         // Counts as published in the client's progress.
         $this->assertSame(1, app(ClientProgress::class)->forMonth($this->client->fresh())['published']);
 
-        // Published creatives are read-only for the Admin.
-        $this->assertFalse($this->workflow()->canEdit($this->admin, $c));
+        // Published creatives are read-only.
+        $this->assertFalse($this->workflow()->canEdit($this->lead, $c));
     }
 
     public function test_only_the_clients_moderators_publish_and_only_approved_creatives(): void
@@ -167,7 +166,7 @@ class PublishingTest extends TestCase
         $c = $this->approved('2026-11-19', 'بوست');
         $otherMod = User::factory()->moderator()->create();
 
-        foreach ([$this->lead, $this->admin, $otherMod] as $user) {
+        foreach ([$this->lead, $this->dayWriter, $otherMod] as $user) {
             try {
                 $this->workflow()->publish($c, $user);
                 $this->fail('Publishing should be refused for '.$user->role->value);
@@ -180,19 +179,19 @@ class PublishingTest extends TestCase
         Livewire::actingAs($otherMod)->test(Publishing::class)->call('open', $c->id)->assertSet('showItem', false);
 
         // Not approved → refused with a message.
-        $draft = $this->workflow()->create($this->client, $this->admin, ['title' => 'مسودة'], Slot::where('client_id', $this->client->id)->where('date', '2026-11-25')->first());
+        $draft = $this->finalLook($this->client, Slot::where('client_id', $this->client->id)->where('date', '2026-11-25')->first());
         $this->expectException(ValidationException::class);
         $this->workflow()->publish($draft, $this->mod);
     }
 
-    public function test_publish_is_refused_if_the_admin_edited_it_meanwhile(): void
+    public function test_publish_is_refused_if_the_lead_edited_it_meanwhile(): void
     {
         $c = $this->approved('2026-11-19', 'بوست');
 
         $component = Livewire::actingAs($this->mod)->test(Publishing::class)->call('open', $c->id);
 
-        // Admin edits after approval → back to awaiting approval.
-        $this->workflow()->update($c, $this->admin, ['caption' => 'كابشن جديد']);
+        // The Lead edits after approval → back to the final look.
+        $this->workflow()->update($c, $this->lead, ['caption' => 'كابشن جديد']);
 
         $component->call('publishCreative')->assertHasErrors('status');
         $this->assertSame(CreativeStatus::AwaitingApproval, $c->fresh()->status);

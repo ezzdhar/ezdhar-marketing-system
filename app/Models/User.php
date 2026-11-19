@@ -161,11 +161,6 @@ class User extends Authenticatable
         return $this->hasRole(Role::Lead);
     }
 
-    public function isAdmin(): bool
-    {
-        return $this->hasRole(Role::Admin);
-    }
-
     public function isModerator(): bool
     {
         return $this->hasRole(Role::Moderator);

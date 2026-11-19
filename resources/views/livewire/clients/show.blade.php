@@ -97,9 +97,8 @@
 
         <div class="card p-5">
             <h2 class="mb-4 text-base font-bold">الفريق</h2>
-            @foreach (['admin' => 'الأدمنز', 'moderator' => 'المودريتورز', 'content_creator' => 'الكونتنت كرييتورز', 'designer' => 'الديزاينرز'] as $role => $label)
+            @foreach (['content_creator' => 'الكونتنت كرييتورز', 'designer' => 'الديزاينرز', 'moderator' => 'المودريتورز'] as $role => $label)
                 @php($people = $client->members->filter(fn ($m) => $m->pivot->role === $role))
-                @continue(in_array($role, ['designer', 'content_creator'], true) && $people->isEmpty())
                 <p class="mb-2 text-xs text-ink-dark">{{ $label }}</p>
                 <div class="mb-4 flex flex-wrap gap-2 last:mb-0">
                     @forelse ($people as $person)
@@ -158,17 +157,7 @@
         <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
             <div class="flex flex-wrap items-center gap-3">
                 <h2 id="plan-h" class="text-lg font-bold text-ink">خطة الشهر</h2>
-                <div class="flex items-center gap-1">
-                    @php($options = $this->monthOptions())
-                    @php($idx = collect($options)->search(fn ($m) => $m->format('Y-m') === $month))
-                    <button type="button" data-page-loader wire:click="goToMonth('{{ ($options[$idx - 1] ?? null)?->format('Y-m') ?? $month }}')" @disabled($idx === 0) class="rounded-lg p-2 text-ink-dark hover:bg-ink-light disabled:opacity-30" aria-label="الشهر السابق"><x-lucide-chevron-right class="size-5" /></button>
-                    <select wire:change="goToMonth($event.target.value)" class="h-10 rounded-lg border-0 bg-transparent pl-8 text-base font-bold text-brand-dark focus:ring-2 focus:ring-brand-light" aria-label="اختيار الشهر">
-                        @foreach ($options as $opt)
-                            <option value="{{ $opt->format('Y-m') }}" @selected($opt->format('Y-m') === $month)>{{ $opt->translatedFormat('F Y') }}</option>
-                        @endforeach
-                    </select>
-                    <button type="button" data-page-loader wire:click="goToMonth('{{ ($options[$idx + 1] ?? null)?->format('Y-m') ?? $month }}')" @disabled($idx === count($options) - 1) class="rounded-lg p-2 text-ink-dark hover:bg-ink-light disabled:opacity-30" aria-label="الشهر التالي"><x-lucide-chevron-left class="size-5" /></button>
-                </div>
+                @include('livewire.partials.month-nav', ['options' => $this->monthOptions(), 'month' => $month])
             </div>
             <div class="flex flex-wrap items-center gap-2">
                 <div class="inline-flex rounded-lg bg-ink-light p-1" role="tablist" aria-label="طريقة العرض">
@@ -179,8 +168,8 @@
                         </button>
                     @endforeach
                 </div>
-                @if ($canCreate)
-                    <x-button size="sm" variant="secondary" icon="sparkles" wire:click="$dispatch('open-creative', { date: '{{ $monthDate->max($today)->min($monthDate->endOfMonth()->startOfDay())->toDateString() }}' })">كرييتف إضافي</x-button>
+                @if ($canPlan && ! $monthDate->endOfMonth()->lt($today))
+                    <x-button size="sm" variant="secondary" icon="sparkles" wire:click="addOnDay">اطلب كونتنت إضافي</x-button>
                 @endif
             </div>
         </div>
@@ -213,13 +202,24 @@
         @elseif ($view === 'list')
             @include('livewire.clients.partials.creatives-list')
         @else
-            @include('livewire.clients.partials.creatives-calendar')
+            @include('livewire.partials.month-board', [
+                'board' => $this->calendar,
+                'canFill' => $canPlan,
+                'canAdd' => $canPlan,
+                'fillLabel' => 'اطلب كونتنت',
+                'clickable' => fn ($c) => $this->itemClickable($c),
+            ])
         @endif
     </section>
 
     {{-- Modals: kept last so they add no gap above the month plan on phones. --}}
     <div class="max-lg:order-last">
     <livewire:creatives.creative-form :client-id="$client->id" />
+
+    @if ($isLead)
+        @include('livewire.clients.partials.item-modal')
+        @include('livewire.clients.partials.request-modal')
+    @endif
 
     @if ($isLead)
         <livewire:clients.client-form />

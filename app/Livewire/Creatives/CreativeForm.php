@@ -7,7 +7,6 @@ use App\Livewire\Concerns\PublishesCreatives;
 use App\Livewire\Concerns\ReviewsCreatives;
 use App\Models\Client;
 use App\Models\Creative;
-use App\Models\Slot;
 use App\Services\CreativeWorkflow;
 use Carbon\CarbonImmutable;
 use Livewire\Attributes\Computed;
@@ -16,10 +15,9 @@ use Livewire\Attributes\On;
 use Livewire\Component;
 
 /**
- * Modal to add, edit, submit or delete a creative of one client. Opens read-only for
- * anyone who can see the client but may not edit (Lead, Moderators, published creatives).
- * The Lead can approve or request edits from here too; a Moderator can confirm publishing
- * and the Lead can undo it.
+ * A creative of one client, in a modal: the Lead's final look (approve, send back to the
+ * writer or the Designer, or touch it up), the Moderator's publishing, and read-only details
+ * for everyone who can see the client. Creatives are made from contents (no "new" here).
  */
 class CreativeForm extends Component
 {
@@ -34,8 +32,8 @@ class CreativeForm extends Component
     #[Locked]
     public ?int $creativeId = null;
 
-    #[Locked]
-    public ?int $slotId = null;
+    /** The Lead switched to touching up the fields. */
+    public bool $editing = false;
 
     public string $date = '';
 
@@ -49,14 +47,11 @@ class CreativeForm extends Component
 
     public string $notes = '';
 
-    /** A Designer's approved design picked for this creative ('' = the Admin's own link). */
-    public int|string $design_id = '';
-
     public bool $confirmDelete = false;
 
     public function boot(): void
     {
-        abort_unless(auth()->user()->hasRole('lead', 'admin', 'moderator'), 403);
+        abort_unless(auth()->user()->hasRole('lead', 'moderator'), 403);
         abort_unless(Client::findOrFail($this->clientId)->isVisibleTo(auth()->user()), 403);
     }
 
@@ -70,112 +65,63 @@ class CreativeForm extends Component
     public function creative(): ?Creative
     {
         return $this->creativeId
-            ? Creative::with(['events.user', 'admin', 'publisher', 'slot', 'client.platforms'])->where('client_id', $this->clientId)->findOrFail($this->creativeId)
+            ? Creative::with(['events.user', 'content.writer', 'content.designer', 'design.designer', 'publisher', 'slot', 'client.platforms'])->where('client_id', $this->clientId)->findOrFail($this->creativeId)
             : null;
     }
 
     #[On('open-creative')]
-    public function open(?int $id = null, ?int $slotId = null, ?string $date = null): void
+    public function open(?int $id = null): void
     {
         $this->resetValidation();
-        $this->reset('creativeId', 'slotId', 'date', 'title', 'design_link', 'caption', 'tov', 'notes', 'design_id', 'confirmDelete', 'reason', 'rejecting', 'reviewVersion', 'unpublishNote', 'unpublishing', 'publishVersion');
+        $this->reset('creativeId', 'editing', 'date', 'title', 'design_link', 'caption', 'tov', 'notes', 'confirmDelete', 'reason', 'rejecting', 'returnTo', 'reviewVersion', 'unpublishNote', 'unpublishing', 'publishVersion');
         unset($this->creative);
-        $workflow = app(CreativeWorkflow::class);
 
-        if ($id) {
-            $creative = Creative::where('client_id', $this->clientId)->find($id);
-            if (! $creative) {
-                $this->dispatch('toast', message: 'الكرييتف ده مش موجود. يمكن اتمسح.', type: 'error');
+        $creative = $id ? Creative::where('client_id', $this->clientId)->find($id) : null;
+        if (! $creative) {
+            $this->dispatch('toast', message: 'الكرييتف ده مش موجود. يمكن اتمسح.', type: 'error');
 
-                return;
-            }
-            $this->creativeId = $creative->id;
-            $this->slotId = $creative->slot_id;
-            $this->startReview($creative);
-            $this->startPublish($creative);
-            $this->date = $creative->date->toDateString();
-            foreach (CreativeWorkflow::FIELDS as $key) {
-                $this->{$key} = (string) $creative->{$key};
-            }
-            $this->design_id = $creative->design_id ?? '';
-        } else {
-            abort_unless($workflow->canCreate(auth()->user(), $this->client), 403);
-
-            if ($slotId) {
-                $slot = Slot::where('client_id', $this->clientId)->findOrFail($slotId);
-                if ($slot->creative()->exists()) {
-                    $this->open($slot->creative->id);
-
-                    return;
-                }
-                $this->slotId = $slot->id;
-                $this->date = $slot->date->toDateString();
-            } else {
-                $this->date = $this->safeDate($date)?->toDateString() ?? $this->defaultExtraDate();
-            }
-            $this->tov = (string) $this->client->default_tov;
+            return;
         }
-
+        $this->creativeId = $creative->id;
+        $this->startReview($creative);
+        $this->startPublish($creative);
+        $this->fillFields($creative);
         $this->show = true;
+    }
+
+    private function fillFields(Creative $creative): void
+    {
+        $this->date = $creative->date->toDateString();
+        foreach (CreativeWorkflow::FIELDS as $key) {
+            $this->{$key} = (string) $creative->{$key};
+        }
     }
 
     public function canEdit(): bool
     {
-        $workflow = app(CreativeWorkflow::class);
-
-        return $this->creative
-            ? $workflow->canEdit(auth()->user(), $this->creative)
-            : $workflow->canCreate(auth()->user(), $this->client);
+        return $this->creative !== null && app(CreativeWorkflow::class)->canEdit(auth()->user(), $this->creative);
     }
 
-    /** Approved designs of this client nobody used yet, plus the one this creative uses. */
-    #[Computed]
-    public function designs()
+    public function startEditing(): void
     {
-        return app(CreativeWorkflow::class)->availableDesigns($this->client, $this->creative?->design_id);
+        abort_unless($this->canEdit(), 403);
+        $this->resetValidation();
+        $this->fillFields($this->creative);
+        $this->editing = true;
     }
 
-    /** Picking a design fills the design link (and the title, if empty). */
-    public function updatedDesignId(): void
+    protected function rules(): array
     {
-        $design = $this->design_id !== '' ? $this->designs->firstWhere('id', (int) $this->design_id) : null;
-        if (! $design) {
-            $this->design_id = '';
-            $this->design_link = '';
+        $legacyExtra = $this->creative?->content_id === null && $this->creative?->isExtra();
 
-            return;
-        }
-        $this->design_link = $design->link;
-        if (trim($this->title) === '') {
-            $this->title = $design->title;
-        }
-        if (trim($this->caption) === '' && $design->content) {
-            $this->caption = $design->content->body;
-        }
-        $this->resetValidation('design_link');
-    }
-
-    public function isExtra(): bool
-    {
-        return $this->slotId === null;
-    }
-
-    protected function rules(bool $submit = false): array
-    {
         return [
             'title' => ['required', 'string', 'max:150'],
-            'design_link' => [$submit ? 'required' : 'nullable', 'url:https,http', 'max:500'],
+            'design_link' => ['required', 'url:https,http', 'max:500'],
             'caption' => ['nullable', 'string', 'max:5000'],
             'tov' => ['nullable', 'string', 'max:2000'],
             'notes' => ['nullable', 'string', 'max:2000'],
-            'design_id' => ['nullable', 'integer'],
-            'date' => $this->isExtra() ? ['required', 'date'] : ['nullable'],
+            'date' => $legacyExtra ? ['required', 'date'] : ['nullable'],
         ];
-    }
-
-    protected function messages(): array
-    {
-        return ['design_link.required' => 'لينك الديزاين مطلوب قبل الإرسال، هو ده الكرييتف نفسه.'];
     }
 
     protected function validationAttributes(): array
@@ -183,43 +129,21 @@ class CreativeForm extends Component
         return ['title' => 'العنوان', 'design_link' => 'لينك الديزاين', 'caption' => 'الكابشن', 'tov' => 'الـ TOV', 'notes' => 'الملاحظات', 'date' => 'اليوم'];
     }
 
-    /** Save as is (draft stays draft; an approved creative goes back to approval). */
     public function save(CreativeWorkflow $workflow): void
     {
-        $this->persist($workflow, submit: false);
-    }
-
-    /** Save and send to the Lead. */
-    public function submit(CreativeWorkflow $workflow): void
-    {
-        $this->persist($workflow, submit: true);
-    }
-
-    private function persist(CreativeWorkflow $workflow, bool $submit): void
-    {
         abort_unless($this->canEdit(), 403);
-        $this->validate($this->rules($submit));
+        $this->validate();
 
-        $user = auth()->user();
-        $data = $this->only(CreativeWorkflow::FIELDS) + ['design_id' => $this->design_id !== '' ? (int) $this->design_id : null];
-        $date = $this->isExtra() ? CarbonImmutable::parse($this->date)->startOfDay() : null;
-        $wasApproved = $this->creative?->status === CreativeStatus::Approved;
+        $wasApproved = $this->creative->status === CreativeStatus::Approved;
+        $date = $this->creative->content_id === null && $this->creative->isExtra() ? CarbonImmutable::parse($this->date)->startOfDay() : null;
+        $creative = $workflow->update($this->creative, auth()->user(), $this->only(CreativeWorkflow::FIELDS), $date);
 
-        $creative = $this->creative
-            ? $workflow->update($this->creative, $user, $data, $date)
-            : $workflow->create($this->client, $user, $data, $this->slotId ? Slot::findOrFail($this->slotId) : null, $date);
-
-        if ($submit && $creative->hasStatus(CreativeStatus::Draft, CreativeStatus::NeedsEdits)) {
-            $creative = $workflow->submit($creative, $user);
-        }
-
-        $this->show = false;
+        $this->editing = false;
+        unset($this->creative);
+        $this->startReview($creative);
+        $this->startPublish($creative);
         $this->dispatch('creative-saved', id: $creative->id);
-        $this->dispatch('toast', message: match (true) {
-            $wasApproved && $creative->status === CreativeStatus::AwaitingApproval => 'اتحفظ ورجع للموافقة تاني، واتشال من قايمة النشر.',
-            $submit => 'اتبعت للموافقة',
-            default => 'اتحفظ',
-        });
+        $this->dispatch('toast', message: $wasApproved && $creative->status === CreativeStatus::AwaitingApproval ? 'اتحفظ ورجع للبصة الأخيرة، واتشال من قايمة النشر.' : 'اتحفظ');
     }
 
     public function delete(CreativeWorkflow $workflow): void
@@ -241,7 +165,7 @@ class CreativeForm extends Component
     {
         $this->show = false;
         $this->dispatch('creative-saved', id: $creative->id);
-        $this->dispatch('toast', message: $decision === 'approved' ? 'اتوافق عليه وراح لقايمة النشر' : 'اتبعت طلب التعديل للأدمن');
+        $this->dispatch('toast', message: $decision === 'approved' ? 'اتوافق عليه وراح لقايمة النشر' : 'رجع للتعديل');
     }
 
     protected function publishTarget(): ?Creative
@@ -256,24 +180,10 @@ class CreativeForm extends Component
         $this->dispatch('toast', message: $action === 'published' ? 'اتسجل إنه اتنشر' : 'اتلغى النشر ورجع لقايمة النشر');
     }
 
-    private function safeDate(?string $value): ?CarbonImmutable
-    {
-        try {
-            return $value ? CarbonImmutable::createFromFormat('!Y-m-d', $value, config('app.timezone')) : null;
-        } catch (\Throwable) {
-            return null;
-        }
-    }
-
-    private function defaultExtraDate(): string
-    {
-        return \App\Services\PlanScheduler::today()->toDateString();
-    }
-
     public function render()
     {
         return view('livewire.creatives.creative-form', [
-            'editable' => $this->show && $this->canEdit(),
+            'editable' => $this->show && $this->editing && $this->canEdit(),
             'canDelete' => $this->creative && app(CreativeWorkflow::class)->canDelete(auth()->user(), $this->creative),
         ]);
     }

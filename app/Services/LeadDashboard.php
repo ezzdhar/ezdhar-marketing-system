@@ -77,11 +77,21 @@ class LeadDashboard
         $range = [$from->toDateString(), $to->toDateString()];
         $items = [];
 
-        $slots = Slot::whereIn('client_id', $byId->keys())->whereBetween('date', $range)->with('creative')->get();
+        $slots = Slot::whereIn('client_id', $byId->keys())->whereBetween('date', $range)->with(['creative', 'content'])->get();
         foreach ($slots as $slot) {
             $state = $this->stateOf($slot->date, $slot->creative, $today);
             if ($state) {
-                $items[] = ['client' => $byId[$slot->client_id], 'date' => $slot->date, 'creative' => $slot->creative, 'state' => $state];
+                $items[] = ['client' => $byId[$slot->client_id], 'date' => $slot->date, 'creative' => $slot->creative, 'content' => $slot->content, 'state' => $state];
+            }
+        }
+
+        // Extra days with a content whose creative isn't made yet.
+        $contents = \App\Models\Content::whereIn('client_id', $byId->keys())->whereNull('slot_id')
+            ->whereBetween('date', $range)->whereDoesntHave('creative')->get();
+        foreach ($contents as $content) {
+            $state = $this->stateOf($content->date, null, $today);
+            if ($state) {
+                $items[] = ['client' => $byId[$content->client_id], 'date' => $content->date, 'creative' => null, 'content' => $content, 'state' => $state];
             }
         }
 
@@ -90,7 +100,7 @@ class LeadDashboard
         foreach ($extras as $extra) {
             $state = $this->stateOf($extra->date, $extra, $today);
             if ($state) {
-                $items[] = ['client' => $byId[$extra->client_id], 'date' => $extra->date, 'creative' => $extra, 'state' => $state];
+                $items[] = ['client' => $byId[$extra->client_id], 'date' => $extra->date, 'creative' => $extra, 'content' => null, 'state' => $state];
             }
         }
 
@@ -126,7 +136,7 @@ class LeadDashboard
             $first = (clone $awaiting)->orderBy('date')->first();
             $tasks[] = [
                 'tone' => 'warning', 'icon' => 'clipboard-check',
-                'title' => $count === 1 ? 'كرييتف واحد مستني موافقتك' : "{$count} كرييتفس مستنية موافقتك",
+                'title' => $count === 1 ? 'كرييتف واحد مستني بصتك الأخيرة' : "{$count} كرييتفس مستنية بصتك الأخيرة",
                 'detail' => 'أقربهم يوم '.$first->date->translatedFormat('l j F'),
                 'url' => route('approvals.index'),
             ];
@@ -138,7 +148,7 @@ class LeadDashboard
             $tasks[] = [
                 'tone' => 'warning', 'icon' => 'images',
                 'title' => $designs === 1 ? 'ديزاين واحد مستني موافقتك' : "{$designs} ديزاينات مستنية موافقتك",
-                'detail' => 'بعد الموافقة الأدمنز يقدروا يحطوها في كرييتفس',
+                'detail' => 'بتراجعها مع الكونتنت بتاعها، وبعدها الكرييتف بيروح للبصة الأخيرة',
                 'url' => route('designs.index', ['tab' => 'awaiting']),
             ];
         }
@@ -149,7 +159,7 @@ class LeadDashboard
             $tasks[] = [
                 'tone' => 'warning', 'icon' => 'notebook-pen',
                 'title' => $contents === 1 ? 'كونتنت واحد مستني موافقتك' : "{$contents} كونتنت مستنيين موافقتك",
-                'detail' => 'بعد الموافقة بيروح للديزاينرز',
+                'detail' => 'بتوافق وتختار الديزاينر اللي هيشتغل عليه',
                 'url' => route('contents.index', ['tab' => 'awaiting']),
             ];
         }
@@ -159,17 +169,17 @@ class LeadDashboard
         foreach (['late', 'at_risk'] as $state) {
             foreach ($grouped->filter(fn ($g, $key) => str_starts_with($key, $state.':')) as $items) {
                 $client = $items[0]['client'];
-                $empty = $items->filter(fn ($d) => $d['creative'] === null)->count();
+                $empty = $items->filter(fn ($d) => $d['creative'] === null && $d['content'] === null)->count();
                 $n = $items->count();
                 $tasks[] = $state === 'late' ? [
                     'tone' => 'danger', 'icon' => 'clock-alert',
                     'title' => "{$client->name}: ".($n === 1 ? 'يوم متأخر' : "{$n} أيام متأخرة"),
-                    'detail' => 'فاتت ولسه ما اتنشرتش'.($empty ? " ({$empty} من غير كرييتف خالص)" : ''),
+                    'detail' => 'فاتت ولسه ما اتنشرتش'.($empty ? " ({$empty} من غير كونتنت خالص)" : ''),
                     'url' => route('clients.show', ['client' => $client->id, 'view' => 'list', 'status' => 'late']),
                 ] : [
                     'tone' => 'warning', 'icon' => 'triangle-alert',
                     'title' => "{$client->name}: ".($n === 1 ? 'يوم قرّب ولسه' : "{$n} أيام قرّبت ولسه"),
-                    'detail' => 'أقرب يوم '.$items[0]['date']->translatedFormat('l j F').' — '.($empty === $n ? 'مفيش كرييتف' : ($empty ? "{$empty} من غير كرييتف والباقي لسه ما اتوافقش" : 'لسه ما اتوافقش')),
+                    'detail' => 'أقرب يوم '.$items[0]['date']->translatedFormat('l j F').' — '.($empty === $n ? 'مفيش كونتنت' : ($empty ? "{$empty} من غير كونتنت والباقي لسه ما اتوافقش" : 'لسه ما اتوافقش')),
                     'url' => route('clients.show', ['client' => $client->id, 'month' => $items[0]['date']->format('Y-m')]),
                 ];
             }
@@ -189,8 +199,11 @@ class LeadDashboard
         foreach ($clients as $client) {
             $missing = [];
             $team = $client->members->where('active', true);
-            if ($team->filter(fn ($m) => $m->pivot->role === Role::Admin->value)->isEmpty()) {
-                $missing[] = 'أدمن';
+            if ($team->filter(fn ($m) => $m->pivot->role === Role::ContentCreator->value)->isEmpty()) {
+                $missing[] = 'كونتنت كرييتور';
+            }
+            if ($team->filter(fn ($m) => $m->pivot->role === Role::Designer->value)->isEmpty()) {
+                $missing[] = 'ديزاينر';
             }
             if ($team->filter(fn ($m) => $m->pivot->role === Role::Moderator->value)->isEmpty()) {
                 $missing[] = 'مودريتور';
