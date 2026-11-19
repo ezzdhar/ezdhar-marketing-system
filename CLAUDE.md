@@ -34,7 +34,8 @@ Internal tool for one agency. Replaces a Google Sheet. Arabic, RTL, Cairo font, 
 - Progress: headline number = **published / planned**; the bar also shows approved, awaiting and empty. Client status: New (no creatives), Complete (all planned published), Late (a past slot not published), Active (otherwise).
 - "Late" and "at risk" (slot approaching and empty/unapproved) are computed, never stored.
 - Design link is the creative itself → required before submit. TOV has a default per client, editable per creative.
-- Platforms are managed by the Lead (10 seeded), switched off rather than deleted. Clients pick a subset.
+- Platforms are managed by the Lead (10 seeded). Switching one off keeps it on its clients; deleting it removes it from every client (and its page link there). Clients pick a subset.
+- Employees can be deleted only once deactivated (so their work was handed over). Their work and history stay; authorship becomes "حساب اتمسح". Archived clients can be deleted after typing the name.
 - Social pages: per client × platform, the Moderator records the page link and marks it ready; when all are ready the Lead is notified (notification, not an approval).
 - Deactivating an employee with open work is blocked until the work is reassigned (`App\Services\EmployeeWorkload`).
 - Calendar week starts on Saturday. Timezone Africa/Cairo.

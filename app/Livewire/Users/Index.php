@@ -298,6 +298,38 @@ class Index extends Component
         $this->dispatch('toast', message: 'تم إيقاف حساب '.$user->name);
     }
 
+    // Delete (deactivated accounts only)
+    public bool $showDeleteUser = false;
+
+    public ?int $deleteUserId = null;
+
+    public function confirmDeleteUser(int $id): void
+    {
+        $user = $this->findEmployee($id);
+        if ($user->active) {
+            $this->dispatch('toast', message: 'أوقف الحساب الأول، وبعدين تقدر تمسحه.', type: 'error');
+
+            return;
+        }
+        $this->deleteUserId = $user->id;
+        $this->showDeleteUser = true;
+    }
+
+    /**
+     * Permanently delete a deactivated account. Its work stays (creatives, designs, content and
+     * their history); where it was the author, the history shows a deleted account.
+     */
+    public function deleteUser(): void
+    {
+        $user = $this->findEmployee($this->deleteUserId);
+        abort_if($user->active, 403);
+
+        $user->delete(); // roles, client assignments and notifications cascade; authorship is set to null
+        $this->reset('showDeleteUser', 'deleteUserId');
+        unset($this->employees, $this->counts);
+        $this->dispatch('toast', message: 'اتمسح حساب '.$user->name);
+    }
+
     public function activate(int $id): void
     {
         $user = $this->findEmployee($id);

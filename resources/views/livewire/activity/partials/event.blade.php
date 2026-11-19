@@ -14,7 +14,7 @@
     <span class="mt-2 size-2 shrink-0 rounded-full {{ $dot }}"></span>
     <div class="min-w-0 flex-1">
         <p class="leading-relaxed text-ink">
-            <b>{{ $event->user?->name ?? 'النظام' }}</b> {{ $event->label() }}
+            <b>{{ $event->user?->name ?? 'حساب اتمسح' }}</b> {{ $event->label() }}
             @if ($c)
                 <a href="{{ route('clients.show', ['client' => $c->client_id, 'month' => $c->date->format('Y-m'), 'creative' => $c->id]) }}" wire:navigate class="font-semibold text-brand-dark hover:underline">"{{ $c->title }}"</a>
                 <span class="text-ink-soft">({{ $c->client?->name }})</span>
