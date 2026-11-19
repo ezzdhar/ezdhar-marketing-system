@@ -28,7 +28,7 @@
         <a href="{{ route('approvals.index') }}" wire:navigate.hover class="card block p-5 transition hover:border-amber-300">
             <p class="mb-2 flex items-center gap-1.5 text-xs text-ink-dark"><x-lucide-clipboard-check class="size-4 text-amber-600" /> مستني موافقتك</p>
             <p class="text-3xl font-bold text-ink">{{ $awaiting }}</p>
-            <p class="mt-2 text-xs text-ink-soft">{{ $awaiting ? 'افتح صندوق الموافقات' : 'مفيش حاجة مستنياك' }}</p>
+            <p class="mt-2 text-xs text-ink-soft">{{ $awaiting ? 'افتح صفحة الكرييتفز' : 'مفيش حاجة مستنياك' }}</p>
         </a>
         <div class="card p-5">
             <p class="mb-2 flex items-center gap-1.5 text-xs text-ink-dark"><x-lucide-clock-alert class="size-4 text-danger-dark" /> متأخر</p>
