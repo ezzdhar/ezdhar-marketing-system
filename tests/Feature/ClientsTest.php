@@ -27,7 +27,7 @@ class ClientsTest extends TestCase
         parent::setUp();
         CarbonImmutable::setTestNow('2026-11-18 10:00:00');
         $this->seed();
-        $this->lead = User::where('role', 'lead')->first();
+        $this->lead = User::withRole('lead')->first();
         $this->lead->update(['must_change_password' => false]);
     }
 

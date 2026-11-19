@@ -1,12 +1,12 @@
 <div>
-    <x-page-header title="الموظفين" subtitle="أضف الأدمنز والمودريتورز والديزاينرز وتحكم في حساباتهم.">
+    <x-page-header title="الموظفين" subtitle="أضف الموظفين وأدوارهم، وتحكم في حساباتهم. الموظف ممكن يبقى ليه أكتر من دور.">
         <x-slot:actions>
             <x-button icon="plus" wire:click="create">موظف جديد</x-button>
         </x-slot:actions>
     </x-page-header>
 
     <div class="mb-6 flex flex-wrap gap-2" role="tablist">
-        @foreach (['' => 'الكل', 'admin' => 'الأدمنز', 'moderator' => 'المودريتورز', 'designer' => 'الديزاينرز'] as $value => $label)
+        @foreach (['' => 'الكل'] + collect(\App\Enums\Role::assignable())->mapWithKeys(fn ($r) => [$r->value => $r->pluralLabel()])->all() as $value => $label)
             <button type="button" wire:click="$set('roleFilter', '{{ $value }}')" role="tab" aria-selected="{{ $roleFilter === $value ? 'true' : 'false' }}"
                 @class(['rounded-lg px-3.5 py-1.5 text-xs transition', 'bg-brand text-white' => $roleFilter === $value, 'bg-ink-light text-ink-dark-active hover:bg-ink-light-active' => $roleFilter !== $value])>
                 {{ $label }} <span class="opacity-70">({{ $this->counts[$value] }})</span>
@@ -43,7 +43,7 @@
                                     </div>
                                 </div>
                             </td>
-                            <td class="px-4 py-4"><x-badge :tone="$employee->isAdmin() ? 'info' : ($employee->isDesigner() ? 'warning' : 'neutral')">{{ $employee->roleTitle() }}</x-badge></td>
+                            <td class="px-4 py-4">@include('livewire.users.partials.roles', ['employee' => $employee])</td>
                             <td class="px-4 py-4">@include('livewire.users.partials.status', ['employee' => $employee])</td>
                             <td class="px-4 py-4 text-xs text-ink-dark">{{ $employee->last_login_at?->diffForHumans() ?? 'لم يدخل بعد' }}</td>
                             <td class="px-6 py-4">@include('livewire.users.partials.actions', ['employee' => $employee])</td>
@@ -64,7 +64,7 @@
                             </div>
                         </div>
                         <div class="flex flex-wrap items-center gap-2">
-                            <x-badge :tone="$employee->isAdmin() ? 'info' : ($employee->isDesigner() ? 'warning' : 'neutral')">{{ $employee->roleTitle() }}</x-badge>
+                            @include('livewire.users.partials.roles', ['employee' => $employee])
                             @include('livewire.users.partials.status', ['employee' => $employee])
                         </div>
                         @include('livewire.users.partials.actions', ['employee' => $employee])
@@ -81,19 +81,51 @@
                 <x-input label="الاسم" wire:model="name" />
                 <x-input label="البريد الإلكتروني" type="email" wire:model="email" />
             </div>
-            <x-select label="الدور" wire:model="role">
-                @foreach (\App\Enums\Role::assignable() as $r)
-                    <option value="{{ $r->value }}">{{ $r->label() }} — {{ $r->arabicLabel() }}</option>
-                @endforeach
-            </x-select>
-            <div x-show="$wire.role === 'designer'" x-cloak>
-                <x-select label="التخصص" wire:model="specialty">
-                    @foreach (\App\Enums\Specialty::cases() as $sp)
-                        <option value="{{ $sp->value }}">{{ $sp->label() }}</option>
+            <fieldset>
+                <legend class="mb-3 text-sm font-semibold text-ink">الدور <span class="font-normal text-ink-soft">(ممكن أكتر من دور)</span></legend>
+                <div class="flex flex-wrap gap-2">
+                    @foreach (\App\Enums\Role::assignable() as $r)
+                        @php($on = in_array($r->value, $roles, true))
+                        <button type="button" wire:click="toggleRole('{{ $r->value }}')" aria-pressed="{{ $on ? 'true' : 'false' }}"
+                            @class(['rounded-full border px-3.5 py-1.5 text-sm transition', 'border-brand bg-brand-light text-brand-dark' => $on, 'border-ink-light-active bg-white text-ink-dark-active hover:bg-ink-light' => ! $on])>
+                            @if ($on)<x-lucide-check class="-mr-1 inline size-4" />@endif {{ $r->arabicLabel() }}
+                        </button>
                     @endforeach
-                </x-select>
-                <p class="mt-1.5 text-xs text-ink-soft">مجرد مسمى بيظهر تحت اسمه، ونوع الديزاينات اللي بيرفعها. الصلاحيات واحدة.</p>
-            </div>
+                </div>
+                <p class="mt-2 text-xs text-ink-soft">الـ Team Leader بيشوف ويعمل كل حاجة، فبيبقى دور لوحده.</p>
+                @error('roles')<p class="mt-1.5 text-xs text-danger-dark">{{ $message }}</p>@enderror
+            </fieldset>
+            @if (in_array('designer', $roles, true))
+                <div>
+                    <x-select label="تخصص الديزاينر" wire:model="specialty">
+                        @foreach (\App\Enums\Specialty::cases() as $sp)
+                            <option value="{{ $sp->value }}">{{ $sp->label() }}</option>
+                        @endforeach
+                    </x-select>
+                    <p class="mt-1.5 text-xs text-ink-soft">مجرد مسمى، ونوع الديزاينات اللي بيرفعها. الصلاحيات واحدة.</p>
+                </div>
+            @endif
+            @if ($handoverNeeded)
+                <div class="space-y-4 rounded-xl bg-amber-50 p-4 text-sm text-amber-900">
+                    <p class="font-semibold">قبل ما تشيل الدور ده، شغله المفتوح لازم يروح لحد بنفس الدور:</p>
+                    @foreach ($handoverNeeded as $rv => $h)
+                        <div wire:key="ho-{{ $rv }}" class="space-y-2">
+                            <p class="font-semibold">{{ $h['label'] }}:</p>
+                            <ul class="list-inside list-disc">@foreach ($h['lines'] as $line)<li>{{ $line }}</li>@endforeach</ul>
+                            @if ($h['candidates'])
+                                <x-select label="مين يستلم شغل الـ{{ $h['label'] }}؟" wire:model="handover.{{ $rv }}" surface="bg-amber-50">
+                                    <option value="">اختار…</option>
+                                    @foreach ($h['candidates'] as $cid => $cname)
+                                        <option value="{{ $cid }}">{{ $cname }}</option>
+                                    @endforeach
+                                </x-select>
+                            @else
+                                <p>مفيش حد تاني نشط بالدور ده. ضيف حد بالدور ده الأول.</p>
+                            @endif
+                        </div>
+                    @endforeach
+                </div>
+            @endif
             @unless ($editingId)
                 <div>
                     <div class="flex items-start gap-3">
@@ -138,24 +170,26 @@
                         @foreach ($openWork as $line)<li>{{ $line }}</li>@endforeach
                     </ul>
                 </div>
-                @if ($reassignCandidates)
-                    <form wire:submit="reassign" class="space-y-4" novalidate>
-                        <p class="text-sm text-ink-dark">انقل كل شغله لموظف تاني بنفس الدور: هيتضاف على عملائه، وياخد الكرييتفس أو الديزاينات اللي لسه ما خلصتش. بعدها تقدر توقف الحساب.</p>
-                        <x-select label="الموظف اللي هيستلم الشغل" wire:model="reassignTo">
-                            <option value="">اختار…</option>
-                            @foreach ($reassignCandidates as $cid => $cname)
-                                <option value="{{ $cid }}">{{ $cname }}</option>
-                            @endforeach
-                        </x-select>
-                        <div class="flex gap-3">
-                            <x-button type="submit" icon="arrow-left-right" loading="reassign">نقل الشغل</x-button>
-                            <x-button variant="neutral" x-on:click="open = false">إلغاء</x-button>
-                        </div>
-                    </form>
-                @else
-                    <p class="text-sm text-ink-dark">مفيش موظف نشط تاني بنفس الدور يستلم الشغل. ضيف موظف الأول، وبعدين ارجع انقل له الشغل.</p>
-                    <x-button variant="neutral" x-on:click="open = false">تمام</x-button>
-                @endif
+                @foreach ($reassignRoles as $rv => $r)
+                    <div wire:key="rr-{{ $rv }}" class="space-y-3 rounded-xl border border-ink-light-active p-4">
+                        <p class="text-sm font-semibold text-ink">شغله كـ{{ $r['label'] }}</p>
+                        <ul class="list-inside list-disc text-xs text-ink-dark">@foreach ($r['lines'] as $line)<li>{{ $line }}</li>@endforeach</ul>
+                        @if ($r['candidates'])
+                            <div class="flex flex-wrap items-start gap-3">
+                                <x-select class="min-w-48 flex-1" label="مين يستلمه؟" wire:model="reassignTo.{{ $rv }}">
+                                    <option value="">اختار…</option>
+                                    @foreach ($r['candidates'] as $cid => $cname)
+                                        <option value="{{ $cid }}">{{ $cname }}</option>
+                                    @endforeach
+                                </x-select>
+                                <x-button icon="arrow-left-right" wire:click="reassign('{{ $rv }}')" loading="reassign" class="mt-1">نقل</x-button>
+                            </div>
+                        @else
+                            <p class="text-xs text-ink-dark">مفيش حد تاني نشط بالدور ده. ضيف حد بالدور ده الأول.</p>
+                        @endif
+                    </div>
+                @endforeach
+                <x-button variant="neutral" x-on:click="open = false">قفل</x-button>
             </div>
         @else
             <div class="space-y-6">

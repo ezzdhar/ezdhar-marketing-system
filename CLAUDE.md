@@ -10,7 +10,9 @@ Internal tool for one agency. Replaces a Google Sheet. Arabic, RTL, Cairo font, 
 - `composer.json` pins `config.platform.php` to 8.3.0 to match the server.
 
 ## Roles (enum `App\Enums\Role`)
-- **Lead** (exactly one, seeded; UI label "Team Leader"): manages employees, platforms, clients, plans; approves/rejects; can undo "published".
+- Roles live in `user_roles`; an employee can hold **several** (`$user->roleList()`, `hasRole()`, `User::withRole()`; `role` = main role by priority). Clients are assigned **per role** (`client_user.role`: Admin on A, Moderator on B) — `Client::membersAs()`, `hasMember()`, `scopeAssignedTo($user, $role)`, `syncTeam()`. Navigation merges all roles; home = main role's.
+- Taking a role away (employees page) needs the open work in it handed to someone with that role first (`EmployeeWorkload::reassign($from, $to, $by, $role)` + `removeRole()`); deactivating needs every role's work handed over.
+- **Lead** (UI "Team Leader"; can be several — the Lead creates others; a role of its own, not combined): manages employees, platforms, clients, plans; approves/rejects; can undo "published". All active Leads get the Lead's notifications (`Notifier::leads()`); history rows record which one acted. The last active Lead can't be deactivated or lose the role.
 - **Admin**: creates creatives for assigned clients, submits for approval, fixes rejected ones.
 - **Moderator**: sees assigned clients, publishes approved creatives, confirms each client's social pages exist.
 - **Designer** (UI "Designer" + specialty `graphic`/`video` from `App\Enums\Specialty`; only a title, same permissions): assigned to brands like the others; works only from `/designs` (no clients pages, no calendar). Uploads design links for a brand, not for a day.

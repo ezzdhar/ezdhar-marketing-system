@@ -80,11 +80,37 @@ class Index extends Component
         }
     }
 
-    private function roleKey(): string
+    /** Which of the user's roles this page is shown for (someone who is Admin and Designer can switch). */
+    #[Url(as: 'as')]
+    public string $viewAs = '';
+
+    /** @return array<string, string> role key => label, for the user's roles that use this page */
+    public function views(): array
     {
         $user = auth()->user();
 
-        return $user->isLead() ? 'lead' : ($user->isDesigner() ? 'designer' : 'admin');
+        return array_filter([
+            'lead' => $user->isLead() ? 'Team Leader' : null,
+            'designer' => $user->isDesigner() ? 'ديزاينر' : null,
+            'admin' => $user->isAdmin() ? 'أدمن' : null,
+        ]);
+    }
+
+    public function setView(string $view): void
+    {
+        if (array_key_exists($view, $this->views())) {
+            $this->viewAs = $view;
+            $this->tab = $this->defaultTab();
+            $this->clientFilter = '';
+            unset($this->items, $this->counts, $this->clientOptions, $this->brands);
+        }
+    }
+
+    private function roleKey(): string
+    {
+        $views = $this->views();
+
+        return array_key_exists($this->viewAs, $views) ? $this->viewAs : array_key_first($views);
     }
 
     /** @return array<string, string> */
@@ -119,10 +145,22 @@ class Index extends Component
         $user = auth()->user();
 
         return Design::query()
-            ->whereHas('client', fn ($q) => $q->visibleTo($user))
-            ->when($user->isDesigner(), fn ($q) => $q->where('designer_id', $user->id))
-            ->when($user->isAdmin(), fn ($q) => $q->where('status', S::Approved->value))
+            ->whereHas('client', fn ($q) => $this->clientsHere($q))
+            ->when($this->roleKey() === 'designer', fn ($q) => $q->where('designer_id', $user->id))
+            ->when($this->roleKey() === 'admin', fn ($q) => $q->where('status', S::Approved->value))
             ->when($this->clientFilter !== '', fn ($q) => $q->where('client_id', (int) $this->clientFilter));
+    }
+
+    /** The clients this page covers for the user's role here (Lead: all). */
+    private function clientsHere(Builder $query): Builder
+    {
+        $user = auth()->user();
+
+        return match ($this->roleKey()) {
+            'lead' => $query->visibleTo($user),
+            'designer' => $query->assignedTo($user, \App\Enums\Role::Designer),
+            default => $query->assignedTo($user, \App\Enums\Role::Admin),
+        };
     }
 
     private function forTab(string $tab): Builder
@@ -154,15 +192,15 @@ class Index extends Component
     #[Computed]
     public function clientOptions(): Collection
     {
-        return Client::visibleTo(auth()->user())->whereNull('archived_at')->orderBy('name')->pluck('name', 'id');
+        return $this->clientsHere(Client::query())->whereNull('archived_at')->orderBy('name')->pluck('name', 'id');
     }
 
     /** Designer: their brands with the file links (brief, strategy, branding). */
     #[Computed]
     public function brands(): Collection
     {
-        return auth()->user()->isDesigner()
-            ? Client::visibleTo(auth()->user())->orderBy('name')->get(['id', 'name', 'field', ...array_keys(Client::LINKS)])
+        return $this->roleKey() === 'designer'
+            ? $this->clientsHere(Client::query())->orderBy('name')->get(['id', 'name', 'field', ...array_keys(Client::LINKS)])
             : collect();
     }
 

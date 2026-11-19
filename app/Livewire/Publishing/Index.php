@@ -3,6 +3,7 @@
 namespace App\Livewire\Publishing;
 
 use App\Enums\CreativeStatus as S;
+use App\Enums\Role;
 use App\Livewire\Concerns\PublishesCreatives;
 use App\Models\Client;
 use App\Models\Creative;
@@ -82,7 +83,7 @@ class Index extends Component
     private function scoped(): Builder
     {
         return Creative::query()
-            ->whereHas('client', fn ($q) => $q->visibleTo(auth()->user()))
+            ->whereHas('client', fn ($q) => $q->assignedTo(auth()->user(), Role::Moderator))
             ->when($this->clientFilter !== '', fn ($q) => $q->where('client_id', (int) $this->clientFilter));
     }
 
@@ -133,7 +134,7 @@ class Index extends Component
     #[Computed]
     public function clientOptions(): Collection
     {
-        return Client::visibleTo(auth()->user())->orderBy('name')->pluck('name', 'id');
+        return Client::assignedTo(auth()->user(), Role::Moderator)->orderBy('name')->pluck('name', 'id');
     }
 
     // ---- One creative ------------------------------------------------------

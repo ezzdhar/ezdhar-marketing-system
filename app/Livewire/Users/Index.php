@@ -7,6 +7,7 @@ use App\Enums\Specialty;
 use App\Models\User;
 use App\Services\EmployeeWorkload;
 use App\Services\SessionTerminator;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\Password;
@@ -14,7 +15,11 @@ use Livewire\Attributes\Computed;
 use Livewire\Attributes\Url;
 use Livewire\Component;
 
-/** Lead-only: employees (Admins, Moderators and Designers). */
+/**
+ * Lead-only: employees and their roles. Someone can hold several roles (Team Leader stands
+ * alone). Taking a role away from someone with open work in it needs a handover to another
+ * person with that role first; so does deactivating them.
+ */
 class Index extends Component
 {
     #[Url(as: 'role')]
@@ -29,7 +34,14 @@ class Index extends Component
 
     public string $email = '';
 
-    public string $role = 'admin';
+    /** @var list<string> */
+    public array $roles = ['admin'];
+
+    /** Removed role => user id taking over the open work in it. @var array<string, int|string> */
+    public array $handover = [];
+
+    /** Roles being removed that still have open work: role => [lines, candidates]. */
+    public array $handoverNeeded = [];
 
     /** Designers only: graphic | video (a title, same permissions). */
     public string $specialty = 'graphic';
@@ -51,11 +63,11 @@ class Index extends Component
     /** @var list<string> */
     public array $openWork = [];
 
-    /** Employee who takes over the open work. */
-    public int|string $reassignTo = '';
+    /** Per role with open work: who takes it over. @var array<string, int|string> */
+    public array $reassignTo = [];
 
-    /** @var array<int, string> id => name */
-    public array $reassignCandidates = [];
+    /** role => [label, lines, candidates id => name] @var array<string, array> */
+    public array $reassignRoles = [];
 
     /** Runs on every request, including Livewire actions, not just the first page load. */
     public function boot(): void
@@ -66,8 +78,9 @@ class Index extends Component
     #[Computed]
     public function employees()
     {
-        return User::employees()
-            ->when($this->roleFilter, fn ($q) => $q->where('role', $this->roleFilter))
+        return User::employees()->with('userRoles')
+            ->whereKeyNot(auth()->id())
+            ->when($this->roleFilter, fn ($q) => $q->withRole($this->roleFilter))
             ->orderByDesc('active')
             ->orderBy('name')
             ->get();
@@ -76,21 +89,20 @@ class Index extends Component
     #[Computed]
     public function counts(): array
     {
-        $all = User::employees()->get(['role']);
+        $rows = \App\Models\UserRole::where('user_id', '!=', auth()->id())->selectRaw('role, count(*) as n')->groupBy('role')->pluck('n', 'role');
+        $counts = ['' => User::whereKeyNot(auth()->id())->count()];
+        foreach (Role::assignable() as $r) {
+            $counts[$r->value] = (int) ($rows[$r->value] ?? 0);
+        }
 
-        return [
-            '' => $all->count(),
-            'admin' => $all->where('role', Role::Admin)->count(),
-            'moderator' => $all->where('role', Role::Moderator)->count(),
-            'designer' => $all->where('role', Role::Designer)->count(),
-        ];
+        return $counts;
     }
 
     public function create(): void
     {
         $this->resetValidation();
-        $this->reset('editingId', 'name', 'email');
-        $this->role = Role::Admin->value;
+        $this->reset('editingId', 'name', 'email', 'handover', 'handoverNeeded');
+        $this->roles = [Role::Admin->value];
         $this->specialty = Specialty::Graphic->value;
         $this->password = $this->generatePassword();
         $this->showForm = true;
@@ -103,44 +115,102 @@ class Index extends Component
         $this->editingId = $user->id;
         $this->name = $user->name;
         $this->email = $user->email;
-        $this->role = $user->role->value;
+        $this->roles = array_map(fn (Role $r) => $r->value, $user->roleList());
+        $this->reset('handover', 'handoverNeeded');
         $this->specialty = $user->specialty?->value ?? Specialty::Graphic->value;
         $this->password = '';
         $this->showForm = true;
     }
 
-    public function save(): void
+    /** Toggle a role in the form. Team Leader stands alone: picking it clears the others, and the other way round. */
+    public function toggleRole(string $value): void
     {
+        $role = Role::tryFrom($value);
+        abort_unless($role && in_array($role, Role::assignable(), true), 400);
+
+        if (in_array($value, $this->roles, true)) {
+            $this->roles = array_values(array_diff($this->roles, [$value]));
+        } elseif ($role === Role::Lead) {
+            $this->roles = [Role::Lead->value];
+        } else {
+            $this->roles = [...array_values(array_diff($this->roles, [Role::Lead->value])), $value];
+        }
+    }
+
+    public function save(EmployeeWorkload $workload): void
+    {
+        $values = array_map(fn ($r) => $r->value, Role::assignable());
         $rules = [
             'name' => ['required', 'string', 'max:80'],
             'email' => ['required', 'email', 'max:120', Rule::unique('users', 'email')->ignore($this->editingId)],
-            'role' => ['required', Rule::in(array_map(fn ($r) => $r->value, Role::assignable()))],
-            'specialty' => [Rule::requiredIf($this->role === Role::Designer->value), 'nullable', Rule::enum(Specialty::class)],
+            'roles' => ['required', 'array', 'min:1'],
+            'roles.*' => ['string', Rule::in($values)],
+            'specialty' => [Rule::requiredIf(in_array(Role::Designer->value, $this->roles, true)), 'nullable', Rule::enum(Specialty::class)],
         ];
-
         if (! $this->editingId) {
             $rules['password'] = ['required', Password::min(8)];
         }
 
-        $data = $this->validate($rules);
-        $data['email'] = Str::lower($data['email']);
-        $data['specialty'] = $data['role'] === Role::Designer->value ? $data['specialty'] : null;
+        $data = $this->validate($rules, ['roles.required' => 'اختار دور واحد على الأقل.', 'roles.min' => 'اختار دور واحد على الأقل.'], ['roles' => 'الدور']);
+        $roles = array_map(fn ($v) => Role::from($v), $data['roles']);
+        if (in_array(Role::Lead, $roles, true) && count($roles) > 1) {
+            $this->addError('roles', 'الـ Team Leader دور لوحده، مينفعش يتجمع مع أدوار تانية.');
 
-        if ($this->editingId) {
-            $user = $this->findEmployee($this->editingId);
-            // Changing the role would leave work behind (clients, creatives, designs): not from here.
-            if ($user->role->value !== $data['role'] && app(EmployeeWorkload::class)->hasOpenWork($user)) {
-                $this->addError('role', 'مينفعش تغيّر دور موظف عنده شغل مفتوح. انقل شغله الأول من "إيقاف الحساب".');
-
-                return;
-            }
-            $user->update($data);
-            $this->dispatch('toast', message: 'تم حفظ التعديلات');
-        } else {
-            User::create($data + ['active' => true, 'must_change_password' => true]);
-            $this->dispatch('toast', message: 'تم إضافة الموظف. ابعتله الإيميل وكلمة المرور المؤقتة.');
+            return;
         }
 
+        $attrs = [
+            'name' => $data['name'],
+            'email' => Str::lower($data['email']),
+            'specialty' => in_array(Role::Designer, $roles, true) ? $data['specialty'] : null,
+        ];
+
+        if (! $this->editingId) {
+            User::create($attrs + ['password' => $data['password'], 'roles' => $roles, 'active' => true, 'must_change_password' => true]);
+            $this->dispatch('toast', message: 'تم إضافة الموظف. ابعتله الإيميل وكلمة المرور المؤقتة.');
+            $this->showForm = false;
+            unset($this->employees, $this->counts);
+
+            return;
+        }
+
+        $user = $this->findEmployee($this->editingId);
+        $removed = array_values(array_filter($user->roleList(), fn (Role $r) => ! in_array($r, $roles, true)));
+
+        // Work left in a role being taken away goes to someone else with that role first.
+        $this->handoverNeeded = [];
+        foreach ($removed as $role) {
+            $lines = $workload->openItems($user, $role);
+            if ($lines === []) {
+                continue;
+            }
+            $candidates = $workload->candidates($user, $role)->pluck('name', 'id')->all();
+            $chosen = (int) ($this->handover[$role->value] ?? 0);
+            if (! array_key_exists($chosen, $candidates) && $role !== Role::Lead) {
+                $this->handoverNeeded[$role->value] = ['label' => $role->arabicLabel(), 'lines' => $lines, 'candidates' => $candidates];
+            } elseif ($role === Role::Lead) {
+                $this->handoverNeeded[$role->value] = ['label' => $role->arabicLabel(), 'lines' => $lines, 'candidates' => []];
+            }
+        }
+        if ($this->handoverNeeded) {
+            $this->addError('handover', 'الموظف عنده شغل مفتوح في الدور اللي بتشيله. اختار مين يستلمه.');
+
+            return;
+        }
+
+        DB::transaction(function () use ($user, $attrs, $roles, $removed, $workload) {
+            foreach ($removed as $role) {
+                if ($workload->hasOpenWork($user, $role)) {
+                    $workload->reassign($user, $this->findEmployee((int) $this->handover[$role->value]), auth()->user(), $role);
+                }
+                $workload->removeRole($user, $role);
+            }
+            $user->update($attrs);
+            $user->syncRoles($roles);
+        });
+
+        $this->reset('handover', 'handoverNeeded');
+        $this->dispatch('toast', message: $removed ? 'اتحفظ، واتنقل شغل الدور القديم لصاحبه الجديد' : 'تم حفظ التعديلات');
         $this->showForm = false;
         unset($this->employees, $this->counts);
     }
@@ -171,27 +241,42 @@ class Index extends Component
         $user = $this->findEmployee($id);
         $this->resetValidation();
         $this->deactivateId = $id;
-        $this->openWork = $workload->openItems($user);
-        $this->reassignCandidates = $workload->candidates($user)->pluck('name', 'id')->all();
-        $this->reassignTo = '';
+        $this->loadOpenWork($user, $workload);
         $this->showDeactivate = true;
     }
 
-    /** Hand the employee's clients and unfinished creatives to someone with the same role. */
-    public function reassign(EmployeeWorkload $workload): void
+    private function loadOpenWork(User $user, EmployeeWorkload $workload): void
+    {
+        $this->openWork = $workload->openItems($user);
+        $this->reassignRoles = [];
+        foreach ($workload->openRoles($user) as $role) {
+            $this->reassignRoles[$role->value] = [
+                'label' => $role->arabicLabel(),
+                'lines' => $workload->openItems($user, $role),
+                'candidates' => $role === Role::Lead ? [] : $workload->candidates($user, $role)->pluck('name', 'id')->all(),
+            ];
+        }
+        $this->reassignTo = array_intersect_key($this->reassignTo, $this->reassignRoles);
+    }
+
+    /** Hand the employee's work in one role to someone with that role. */
+    public function reassign(string $role, EmployeeWorkload $workload): void
     {
         $from = $this->findEmployee($this->deactivateId);
-        $this->validate(
-            ['reassignTo' => ['required', 'integer', Rule::in(array_keys($workload->candidates($from)->pluck('name', 'id')->all()))]],
-            ['reassignTo.required' => 'اختار الموظف اللي هيستلم الشغل.', 'reassignTo.in' => 'اختار موظف نشط بنفس الدور.'],
-        );
+        $role = Role::from($role);
+        $this->resetValidation('reassignTo.'.$role->value);
+        $candidates = $workload->candidates($from, $role)->pluck('name', 'id')->all();
+        $to = (int) ($this->reassignTo[$role->value] ?? 0);
+        if (! array_key_exists($to, $candidates)) {
+            $this->addError('reassignTo.'.$role->value, 'اختار الموظف اللي هيستلم الشغل.');
 
-        $to = $this->findEmployee((int) $this->reassignTo);
-        $moved = $workload->reassign($from, $to, auth()->user());
+            return;
+        }
 
-        $this->openWork = $workload->openItems($from);
-        $this->reassignTo = '';
-        $this->dispatch('toast', message: 'اتنقل الشغل لـ '.$to->name.' ('.$moved['clients'].' عميل، '.($to->isDesigner() ? $moved['designs'].' ديزاين' : $moved['creatives'].' كرييتف').')');
+        $to = $this->findEmployee($to);
+        $moved = $workload->reassign($from, $to, auth()->user(), $role);
+        $this->loadOpenWork($from->fresh(), $workload);
+        $this->dispatch('toast', message: 'اتنقل شغل الـ'.$role->arabicLabel().' لـ '.$to->name.' ('.$moved['clients'].' عميل'.($moved['creatives'] ? '، '.$moved['creatives'].' كرييتف' : '').($moved['designs'] ? '، '.$moved['designs'].' ديزاين' : '').')');
     }
 
     public function deactivate(EmployeeWorkload $workload, SessionTerminator $sessions): void
@@ -200,7 +285,7 @@ class Index extends Component
 
         // Enforced here too, not only by the disabled button.
         if ($workload->hasOpenWork($user)) {
-            $this->openWork = $workload->openItems($user);
+            $this->loadOpenWork($user, $workload);
 
             return;
         }
@@ -228,10 +313,10 @@ class Index extends Component
         }
     }
 
-    /** The Lead's own account is never managed from this screen. */
+    /** Your own account is managed from /account, never from this screen. */
     private function findEmployee(?int $id): User
     {
-        return User::employees()->findOrFail($id);
+        return User::whereKeyNot(auth()->id())->findOrFail($id);
     }
 
     /** Easy to read out over the phone: no look-alike characters. */

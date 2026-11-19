@@ -81,8 +81,16 @@ class Index extends Component
     private function scoped(): Builder
     {
         return Creative::query()
-            ->whereHas('client', fn ($q) => $q->visibleTo(auth()->user()))
+            ->whereHas('client', fn ($q) => $this->clientsHere($q))
             ->when($this->clientFilter !== '', fn ($q) => $q->where('client_id', (int) $this->clientFilter));
+    }
+
+    /** Lead: every client. Admin: the clients they are Admin on. */
+    private function clientsHere(Builder $query): Builder
+    {
+        $user = auth()->user();
+
+        return $user->isLead() ? $query->visibleTo($user) : $query->assignedTo($user, \App\Enums\Role::Admin);
     }
 
     private function forTab(string $tab): Builder
@@ -114,7 +122,7 @@ class Index extends Component
     #[Computed]
     public function clientOptions(): Collection
     {
-        return Client::visibleTo(auth()->user())->whereNull('archived_at')->orderBy('name')->pluck('name', 'id');
+        return $this->clientsHere(Client::query())->whereNull('archived_at')->orderBy('name')->pluck('name', 'id');
     }
 
     // ---- Review (Lead) -----------------------------------------------------

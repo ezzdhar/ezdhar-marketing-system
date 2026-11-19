@@ -63,7 +63,7 @@ class Show extends Component
     /** Designers work from the designs bank only (Livewire actions bypass route middleware). */
     public function boot(): void
     {
-        abort_if(auth()->user()?->isDesigner(), 403);
+        abort_unless(auth()->user()?->hasRole('lead', 'admin', 'moderator'), 403);
     }
 
     public function mount(Client $client): void
@@ -295,7 +295,7 @@ class Show extends Component
     {
         $user = auth()->user();
 
-        return $user->isLead() || ($user->isModerator() && $this->client->members->contains($user));
+        return $user->isLead() || $this->client->hasMember($user, \App\Enums\Role::Moderator);
     }
 
     private function loadPageUrls(): void
@@ -329,7 +329,7 @@ class Show extends Component
 
         if (! $wasAllReady && $this->client->pagesAllReady() && ! auth()->user()->isLead()) {
             $notifier->send(
-                $notifier->lead() ?? [],
+                $notifier->leads(),
                 'pages_ready',
                 auth()->user()->name.' أكد إن كل صفحات السوشيال للعميل '.$client->name.' جاهزة',
                 route('clients.show', $client),

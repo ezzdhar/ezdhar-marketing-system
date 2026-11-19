@@ -73,7 +73,7 @@ class DemoData extends Command
             return self::FAILURE;
         }
 
-        $lead = User::where('role', Role::Lead->value)->first();
+        $lead = User::withRole(Role::Lead)->first();
         if (! $lead) {
             $this->error('Seed the Team Leader first: php artisan db:seed');
 
@@ -108,7 +108,7 @@ class DemoData extends Command
                     'brief_link' => 'https://drive.google.com/demo-brief',
                 ]);
                 $client->platforms()->sync(Platform::where('active', true)->orderBy('sort')->limit(2 + $i)->pluck('id'));
-                $client->members()->sync([$admin->id, $mod->id, $graphic->id, $video->id]);
+                $client->syncTeam(['admin' => [$admin->id], 'moderator' => [$mod->id], 'designer' => [$graphic->id, $video->id]]);
                 $scheduler->createInitialPlan($client, $count, $month, $lead);
                 $scheduler->ensureMonth($client->fresh(), $month);
 

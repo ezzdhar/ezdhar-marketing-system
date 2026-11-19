@@ -38,7 +38,7 @@ class CreativesTest extends TestCase
         parent::setUp();
         CarbonImmutable::setTestNow('2026-11-18 10:00:00');
         $this->seed();
-        $this->lead = User::where('role', 'lead')->first();
+        $this->lead = User::withRole('lead')->first();
         $this->lead->update(['must_change_password' => false]);
         $this->admin = User::factory()->admin()->create();
         $this->mod = User::factory()->moderator()->create();
@@ -339,9 +339,9 @@ class CreativesTest extends TestCase
             ->call('deactivate');
         $this->assertTrue($this->admin->fresh()->active);
 
-        $page->call('reassign')->assertHasErrors('reassignTo')
-            ->set('reassignTo', $this->mod->id)->call('reassign')->assertHasErrors('reassignTo')
-            ->set('reassignTo', $other->id)->call('reassign')->assertHasNoErrors()
+        $page->call('reassign', 'admin')->assertHasErrors('reassignTo.admin')
+            ->set('reassignTo.admin', $this->mod->id)->call('reassign', 'admin')->assertHasErrors('reassignTo.admin')
+            ->set('reassignTo.admin', $other->id)->call('reassign', 'admin')->assertHasNoErrors()
             ->assertSet('openWork', [])
             ->call('deactivate');
 
@@ -360,8 +360,8 @@ class CreativesTest extends TestCase
         Livewire::test(UsersIndex::class)
             ->call('confirmDeactivate', $this->mod->id)
             ->assertSet('openWork', ['المودريتور الوحيد على العميل '.$this->client->name])
-            ->assertSet('reassignCandidates', [$newMod->id => $newMod->name])
-            ->set('reassignTo', $newMod->id)->call('reassign')
+            ->assertSet('reassignRoles.moderator.candidates', [$newMod->id => $newMod->name])
+            ->set('reassignTo.moderator', $newMod->id)->call('reassign', 'moderator')
             ->assertSet('openWork', []);
 
         $this->assertTrue($this->client->members()->whereKey($newMod->id)->exists());

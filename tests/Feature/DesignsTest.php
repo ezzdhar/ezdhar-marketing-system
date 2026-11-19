@@ -44,7 +44,7 @@ class DesignsTest extends TestCase
         parent::setUp();
         CarbonImmutable::setTestNow('2026-11-19 10:00:00');
         $this->seed();
-        $this->lead = User::where('role', 'lead')->first();
+        $this->lead = User::withRole('lead')->first();
         $this->lead->update(['must_change_password' => false]);
         $this->admin = User::factory()->admin()->create(['name' => 'منى علي']);
         $this->mod = User::factory()->moderator()->create();
@@ -84,14 +84,14 @@ class DesignsTest extends TestCase
             ->call('create')
             ->set('name', 'هبة')
             ->set('email', 'heba@example.com')
-            ->set('role', 'designer')
+            ->set('roles', ['designer'])
             ->set('specialty', 'graphic')
             ->call('save')
             ->assertHasNoErrors();
 
         $heba = User::where('email', 'heba@example.com')->first();
         $this->assertTrue($heba->isDesigner());
-        $this->assertSame('Designer · جرافيك', $heba->roleTitle());
+        $this->assertSame('Designer (جرافيك)', $heba->roleTitle());
 
         Livewire::actingAs($this->lead)->test(ClientForm::class)
             ->call('open', $this->client->id)
