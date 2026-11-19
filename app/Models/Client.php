@@ -87,6 +87,16 @@ class Client extends Model
         $this->unsetRelation('members');
     }
 
+    public function contentCreators(): BelongsToMany
+    {
+        return $this->membersAs(Role::ContentCreator);
+    }
+
+    public function contents(): HasMany
+    {
+        return $this->hasMany(Content::class)->latest('id');
+    }
+
     public function designs(): HasMany
     {
         return $this->hasMany(Design::class)->latest('id');

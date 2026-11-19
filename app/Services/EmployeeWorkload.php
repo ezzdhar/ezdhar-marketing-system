@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Enums\Role;
 use App\Models\Client;
+use App\Models\Content;
 use App\Models\Creative;
 use App\Models\Design;
 use App\Models\User;
@@ -93,16 +94,29 @@ class EmployeeWorkload
                 $this->designs->log($design, $by, 'reassigned', 'من '.$from->name.' إلى '.$to->name);
             }
 
-            if ($joined || $creatives->isNotEmpty() || $designs->isNotEmpty()) {
+            $taken = $role === Role::Designer ? $this->takenContents($from)->get() : collect();
+            foreach ($taken as $content) {
+                $content->update(['designer_id' => $to->id, 'claimed_at' => now()]);
+                app(ContentWorkflow::class)->log($content, $by, 'reassigned', 'من '.$from->name.' إلى '.$to->name);
+            }
+            $contents = $role === Role::ContentCreator ? Content::where('writer_id', $from->id)->open()->get() : collect();
+            foreach ($contents as $content) {
+                $content->update(['writer_id' => $to->id]);
+                app(ContentWorkflow::class)->log($content, $by, 'reassigned', 'من '.$from->name.' إلى '.$to->name);
+            }
+            $designs = $designs->concat($taken);
+
+            if ($joined || $creatives->isNotEmpty() || $designs->isNotEmpty() || $contents->isNotEmpty()) {
                 $parts = array_filter([
                     $joined ? 'اتضافلك '.$joined.' عميل كـ'.$role->arabicLabel() : null,
                     $creatives->isNotEmpty() ? 'اتنقلك '.$creatives->count().' كرييتف' : null,
                     $designs->isNotEmpty() ? 'اتنقلك '.$designs->count().' ديزاين' : null,
+                    $contents->isNotEmpty() ? 'اتنقلك '.$contents->count().' كونتنت' : null,
                 ]);
-                $this->notifier->send($to, 'work_reassigned', implode(' و', $parts).' كانوا مع '.$from->name, route($role === Role::Designer ? 'designs.index' : 'clients.index'));
+                $this->notifier->send($to, 'work_reassigned', implode(' و', $parts).' كانوا مع '.$from->name, route(match ($role) { Role::Designer => 'designs.index', Role::ContentCreator => 'contents.index', default => 'clients.index' }));
             }
 
-            return ['clients' => $joined, 'creatives' => $creatives->count(), 'designs' => $designs->count()];
+            return ['clients' => $joined, 'creatives' => $creatives->count(), 'designs' => $designs->count(), 'contents' => $contents->count()];
         });
     }
 
@@ -135,8 +149,19 @@ class EmployeeWorkload
         if ($role === Role::Designer && ($open = Design::where('designer_id', $user->id)->open()->count())) {
             $lines[] = $open === 1 ? 'ديزاين واحد لسه ما اتوافقش عليه' : $open.' ديزاينات لسه ما اتوافقش عليها';
         }
+        if ($role === Role::Designer && ($taken = $this->takenContents($user)->count())) {
+            $lines[] = $taken === 1 ? 'كونتنت واحد واخده ولسه ما رفعش الديزاين' : $taken.' كونتنت واخدهم ولسه ما رفعش ديزاينهم';
+        }
+        if ($role === Role::ContentCreator && ($open = Content::where('writer_id', $user->id)->open()->count())) {
+            $lines[] = $open === 1 ? 'كونتنت واحد لسه ما اتوافقش عليه' : $open.' كونتنت لسه ما اتوافقش عليهم';
+        }
 
         return $lines;
+    }
+
+    private function takenContents(User $user)
+    {
+        return Content::where('designer_id', $user->id)->whereDoesntHave('design');
     }
 
     private function soleClients(User $user, Role $role): Collection

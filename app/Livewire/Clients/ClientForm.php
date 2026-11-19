@@ -51,6 +51,9 @@ class ClientForm extends Component
     /** @var list<int> */
     public array $designerIds = [];
 
+    /** @var list<int> */
+    public array $contentCreatorIds = [];
+
     public function boot(): void
     {
         abort_unless(auth()->user()?->isLead(), 403);
@@ -73,6 +76,7 @@ class ClientForm extends Component
             $this->adminIds = $as(Role::Admin);
             $this->moderatorIds = $as(Role::Moderator);
             $this->designerIds = $as(Role::Designer);
+            $this->contentCreatorIds = $as(Role::ContentCreator);
         } else {
             $this->start_date = PlanScheduler::currentMonth()->addMonth()->toDateString();
         }
@@ -106,9 +110,15 @@ class ClientForm extends Component
         return User::withRole(Role::Designer)->where(fn ($q) => $q->where('active', true)->orWhereIn('id', $this->designerIds))->orderBy('name')->get();
     }
 
+    #[Computed]
+    public function contentCreators()
+    {
+        return User::withRole(Role::ContentCreator)->where(fn ($q) => $q->where('active', true)->orWhereIn('id', $this->contentCreatorIds))->orderBy('name')->get();
+    }
+
     public function toggle(string $list, int $id): void
     {
-        abort_unless(in_array($list, ['platformIds', 'adminIds', 'moderatorIds', 'designerIds'], true), 400);
+        abort_unless(in_array($list, ['platformIds', 'adminIds', 'moderatorIds', 'designerIds', 'contentCreatorIds'], true), 400);
         $this->{$list} = in_array($id, $this->{$list}, true)
             ? array_values(array_diff($this->{$list}, [$id]))
             : [...$this->{$list}, $id];
@@ -131,6 +141,8 @@ class ClientForm extends Component
             'adminIds.*' => ['integer', Rule::exists('user_roles', 'user_id')->where('role', Role::Admin->value)],
             'moderatorIds' => ['array'],
             'moderatorIds.*' => ['integer', Rule::exists('user_roles', 'user_id')->where('role', Role::Moderator->value)],
+            'contentCreatorIds' => ['array'],
+            'contentCreatorIds.*' => ['integer', Rule::exists('user_roles', 'user_id')->where('role', Role::ContentCreator->value)],
             'designerIds' => ['array'],
             'designerIds.*' => ['integer', Rule::exists('user_roles', 'user_id')->where('role', Role::Designer->value)],
         ];
@@ -192,6 +204,7 @@ class ClientForm extends Component
                 Role::Admin->value => $this->adminIds,
                 Role::Moderator->value => $this->moderatorIds,
                 Role::Designer->value => $this->designerIds,
+                Role::ContentCreator->value => $this->contentCreatorIds,
             ]);
 
             if ($isNew) {

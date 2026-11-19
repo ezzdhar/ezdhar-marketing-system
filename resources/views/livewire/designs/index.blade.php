@@ -6,6 +6,7 @@
         'admin' => 'ديزاينات اتوافق عليها لبراندات انت عليها. افتح يوم في كالندر العميل واختار الديزاين من فورم الكرييتف.',
     ][$role];
     $empty = [
+        'contents' => ['notebook-pen', 'مفيش كونتنت مستنيك', 'لما كونتنت يتوافق عليه لبراند انت عليه وتخصصه زي تخصصك، هيظهر هنا عشان تعمله الديزاين.'],
         'needs_edits' => $role === 'designer' ? ['party-popper', 'مفيش تعديلات مطلوبة منك', 'لو الـ Team Leader طلب تعديل على ديزاين هيظهر هنا مع السبب.'] : ['message-square-warning', 'مفيش ديزاينات راجعة للتعديل', 'لما تطلب تعديل على ديزاين هيفضل هنا لحد ما الديزاينر يعدّله.'],
         'awaiting' => $role === 'lead' ? ['inbox', 'مفيش ديزاينات مستنياك', 'أول ما ديزاينر يرفع ديزاين هيظهر هنا، وهيوصلك إشعار.'] : ['hourglass', 'مفيش حاجة مستنية الموافقة', 'الديزاينات اللي بترفعها بتظهر هنا لحد ما الـ Team Leader يرد.'],
         'available' => ['images', 'مفيش ديزاينات جاهزة', $role === 'admin' ? 'أول ما الـ Team Leader يوافق على ديزاين لبراند انت عليه هيظهر هنا، وهيوصلك إشعار.' : 'الديزاينات اللي اتوافق عليها ولسه ما اتستخدمتش بتظهر هنا.'],
@@ -82,6 +83,36 @@
 
     @if ($this->items->isEmpty())
         <x-empty-state :icon="$empty[0]" :title="$empty[1]" :description="$clientFilter !== '' ? 'جرّب تشيل فلتر البراند.' : $empty[2]" />
+    @elseif ($tab === 'contents')
+        <ul class="space-y-3">
+            @foreach ($this->items as $c)
+                @php($mine = $c->designer_id === auth()->id())
+                <li wire:key="cn-{{ $c->id }}" class="card p-4 sm:p-5">
+                    <div class="flex flex-wrap items-start gap-4 sm:flex-nowrap">
+                        <div class="grid size-12 shrink-0 place-items-center rounded-xl bg-cream text-brand-darker"><x-lucide-notebook-pen class="size-6" /></div>
+                        <div class="min-w-0 flex-1">
+                            <div class="mb-1 flex flex-wrap items-center gap-2 text-xs text-ink-soft">
+                                <span class="font-semibold text-brand-dark">{{ $c->client->name }}</span>
+                                <span>·</span><span>محتاج {{ $c->type->label() }}</span>
+                                @if ($c->writer)<span>·</span><span>كتبه {{ $c->writer->name }}</span>@endif
+                                @if ($mine)<x-badge tone="info" icon="pen-tool">شغّال عليه</x-badge>@endif
+                            </div>
+                            <p class="text-base font-semibold text-ink">{{ $c->title }}</p>
+                            <p class="mt-1 line-clamp-3 whitespace-pre-line text-sm text-ink-dark">{{ $c->body }}</p>
+                            @if ($c->notes)<p class="mt-1 text-xs text-ink-soft">ملاحظات: {{ $c->notes }}</p>@endif
+                        </div>
+                    </div>
+                    <div class="mt-4 flex flex-wrap items-center justify-end gap-2">
+                        @if ($mine)
+                            <button type="button" wire:click="unclaimContent({{ $c->id }})" class="link text-sm">سيبه لحد تاني</button>
+                        @else
+                            <x-button size="sm" variant="secondary" icon="hand" wire:click="claimContent({{ $c->id }})" loading="claimContent">هشتغل عليه</x-button>
+                        @endif
+                        <x-button size="sm" icon="upload" wire:click="designFor({{ $c->id }})">رفع الديزاين</x-button>
+                    </div>
+                </li>
+            @endforeach
+        </ul>
     @else
         <ul class="space-y-3">
             @foreach ($this->items as $d)
@@ -95,6 +126,7 @@
                             <span class="font-semibold text-brand-dark">{{ $d->client->name }}</span>
                             <span>·</span>
                             <span>{{ $d->type->label() }}</span>
+                            @if ($d->content_id)<span>·</span><span class="inline-flex items-center gap-1"><x-lucide-notebook-pen class="size-3.5" /> بالكونتنت</span>@endif
                             @if ($role !== 'designer' && $d->designer)<span>·</span><span>{{ $d->designer->name }}</span>@endif
                         </div>
                         <p class="truncate text-base font-semibold text-ink">{{ $d->title }}</p>
@@ -156,6 +188,13 @@
                 </div>
             @endif
 
+            @if ($o->content)
+                <div class="mb-6 rounded-2xl border border-ink-light-active p-4">
+                    <p class="mb-3 flex items-center gap-2 text-sm font-semibold text-ink"><x-lucide-notebook-pen class="size-4" /> الكونتنت{{ $o->content->writer ? ' — كتبه '.$o->content->writer->name : '' }}</p>
+                    @include('livewire.contents.partials.text', ['content' => $o->content])
+                </div>
+            @endif
+
             <dl class="space-y-5 text-sm">
                 <div>
                     <dt class="mb-1 text-xs text-ink-dark">العنوان</dt>
@@ -195,7 +234,7 @@
                                 <x-button wire:click="approve" loading="approve" icon="badge-check">موافقة</x-button>
                                 <x-button variant="danger-outline" wire:click="$set('rejecting', true)" icon="message-square-warning">طلب تعديل</x-button>
                             </div>
-                            <p class="mt-3 text-xs text-ink-soft">بعد الموافقة بيبقى متاح لأدمنز البراند يحطوه في كرييتف ويحددوا يومه.</p>
+                            <p class="mt-3 text-xs text-ink-soft">{{ $o->content_id ? 'بتوافق على الكونتنت والديزاين مع بعض. لو طلبت تعديل بيروح للديزاينر.' : 'بعد الموافقة بيبقى متاح لأدمنز البراند يحطوه في كرييتف ويحددوا يومه.' }}</p>
                         @else
                             <form wire:submit="reject" class="space-y-4" novalidate>
                                 <x-textarea label="محتاج يتعدّل إيه؟" wire:model="reason" rows="3" maxlength="2000" hint="السبب بيوصل للديزاينر." x-init="$nextTick(() => $el.focus())" />
@@ -239,9 +278,15 @@
                     <p class="mb-6 rounded-xl bg-blue-50 p-3 text-sm text-blue-900">مستني موافقة الـ Team Leader. تقدر تعدّل فيه لحد ما يتوافق عليه.</p>
                 @endif
 
+                @if ($this->formContent)
+                    <div class="mb-6 rounded-2xl border border-ink-light-active p-4">
+                        <p class="mb-3 flex items-center gap-2 text-sm font-semibold text-ink"><x-lucide-notebook-pen class="size-4" /> الكونتنت اللي بتعمله الديزاين</p>
+                        @include('livewire.contents.partials.text', ['content' => $this->formContent])
+                    </div>
+                @endif
                 <form wire:submit="save" class="space-y-6" novalidate>
-                    @if ($editingId)
-                        <p class="text-sm"><span class="text-ink-dark">البراند:</span> <b>{{ $e?->client?->name }}</b></p>
+                    @if ($editingId || $this->formContent)
+                        <p class="text-sm"><span class="text-ink-dark">البراند:</span> <b>{{ $e?->client?->name ?? $this->formContent?->client?->name }}</b></p>
                     @else
                         <x-select label="البراند" wire:model="formClient">
                             <option value="">اختار…</option>

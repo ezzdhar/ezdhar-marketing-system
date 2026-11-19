@@ -41,7 +41,7 @@
                         <x-select label="ديزاين من الديزاينرز" wire:model.live="design_id">
                             <option value="">لا، هحط لينك من عندي</option>
                             @foreach ($this->designs as $d)
-                                <option value="{{ $d->id }}">{{ $d->title }} — {{ $d->type->label() }}{{ $d->designer ? ' · '.$d->designer->name : '' }}</option>
+                                <option value="{{ $d->id }}">{{ $d->title }} — {{ $d->type->label() }}{{ $d->designer ? ' · '.$d->designer->name : '' }}{{ $d->content_id ? ' · بالكونتنت' : '' }}</option>
                             @endforeach
                         </x-select>
                         @error('design_id')<p class="mt-1.5 text-xs text-danger-dark">{{ $message }}</p>@enderror

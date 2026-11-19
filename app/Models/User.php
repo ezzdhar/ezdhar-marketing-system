@@ -169,6 +169,11 @@ class User extends Authenticatable
         return $this->hasRole(Role::Moderator);
     }
 
+    public function isContentCreator(): bool
+    {
+        return $this->hasRole(Role::ContentCreator);
+    }
+
     public function isDesigner(): bool
     {
         return $this->hasRole(Role::Designer);

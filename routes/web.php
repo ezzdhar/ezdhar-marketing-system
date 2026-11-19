@@ -3,6 +3,7 @@
 use App\Livewire\Account\Profile;
 use App\Livewire\Activity\Index as ActivityIndex;
 use App\Livewire\Approvals\Index as ApprovalsIndex;
+use App\Livewire\Contents\Index as ContentsIndex;
 use App\Livewire\Dashboard\Index as Dashboard;
 use App\Livewire\Designs\Index as DesignsIndex;
 use App\Livewire\Notifications\Index as NotificationsIndex;
@@ -43,6 +44,7 @@ Route::middleware(['auth', 'active', 'remind.lead'])->group(function () {
             Route::get('/clients', ClientsIndex::class)->name('clients.index');
             Route::get('/clients/{client}', ClientsShow::class)->name('clients.show');
         });
+        Route::get('/contents', ContentsIndex::class)->middleware('role:lead,content_creator')->name('contents.index');
         Route::get('/designs', DesignsIndex::class)->middleware('role:lead,admin,designer')->name('designs.index');
         Route::get('/approvals', ApprovalsIndex::class)->middleware('role:lead,admin')->name('approvals.index');
 
