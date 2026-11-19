@@ -16,12 +16,17 @@ class Navigation
                 ['label' => 'الرئيسية', 'route' => 'dashboard', 'icon' => 'layout-grid'],
                 ['label' => 'العملاء', 'route' => 'clients.index', 'icon' => 'users-round'],
                 ['label' => 'الموافقات', 'route' => 'approvals.index', 'icon' => 'clipboard-check'],
+                ['label' => 'الديزاينات', 'route' => 'designs.index', 'icon' => 'images'],
                 ['label' => 'الموظفين', 'route' => 'users.index', 'icon' => 'user-cog'],
                 ['label' => 'المنصات', 'route' => 'platforms.index', 'icon' => 'share-2'],
             ],
             Role::Admin => [
                 ['label' => 'العملاء', 'route' => 'clients.index', 'icon' => 'users-round'],
                 ['label' => 'الموافقات', 'route' => 'approvals.index', 'icon' => 'clipboard-check'],
+                ['label' => 'الديزاينات', 'route' => 'designs.index', 'icon' => 'images'],
+            ],
+            Role::Designer => [
+                ['label' => 'الديزاينات', 'route' => 'designs.index', 'icon' => 'images'],
             ],
             Role::Moderator => [
                 ['label' => 'المنشورات', 'route' => 'publishing.index', 'icon' => 'clipboard-list'],

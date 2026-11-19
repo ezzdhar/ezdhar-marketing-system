@@ -42,6 +42,11 @@ class UserFactory extends Factory
         return $this->state(['role' => Role::Moderator]);
     }
 
+    public function designer(string $specialty = 'graphic'): static
+    {
+        return $this->state(['role' => Role::Designer, 'specialty' => $specialty]);
+    }
+
     public function inactive(): static
     {
         return $this->state(['active' => false]);

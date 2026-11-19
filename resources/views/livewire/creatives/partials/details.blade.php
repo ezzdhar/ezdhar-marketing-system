@@ -12,6 +12,9 @@
             @else
                 <span class="text-ink-soft">لسه مفيش</span>
             @endif
+            @if ($creative->design_id && $creative->design)
+                <p class="mt-1.5 text-xs text-ink-soft">ديزاين {{ $creative->design->type->label() }}{{ $creative->design->designer ? ' من '.$creative->design->designer->name : '' }}، اتوافق عليه قبل كده.</p>
+            @endif
         </dd>
     </div>
     <div x-data="{ copied: false }">

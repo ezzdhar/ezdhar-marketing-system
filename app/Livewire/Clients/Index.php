@@ -13,6 +13,12 @@ use Livewire\Component;
 
 class Index extends Component
 {
+    /** Designers work from the designs bank only. */
+    public function boot(): void
+    {
+        abort_if(auth()->user()?->isDesigner(), 403);
+    }
+
     #[Url]
     public string $q = '';
 

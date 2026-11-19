@@ -3,9 +3,11 @@
 namespace App\Services;
 
 use App\Enums\CreativeStatus as S;
+use App\Enums\DesignStatus;
 use App\Models\Client;
 use App\Models\Creative;
 use App\Models\CreativeEvent;
+use App\Models\Design;
 use App\Models\Slot;
 use App\Models\User;
 use Carbon\CarbonImmutable;
@@ -22,13 +24,16 @@ use Illuminate\Validation\ValidationException;
  *   awaiting_approval → needs_edits (reason required) → awaiting_approval
  *   editing an approved creative sends it back to awaiting_approval (Moderators are told)
  *   only drafts can be deleted; published creatives are read-only
+ *
+ * A creative may use a Designer's approved design (design_id): its design link then comes
+ * from the design, and each design is used by one creative only.
  */
 class CreativeWorkflow
 {
     /** Fields the Admin fills in. */
     public const FIELDS = ['title', 'design_link', 'caption', 'tov', 'notes'];
 
-    public function __construct(private Notifier $notifier) {}
+    public function __construct(private Notifier $notifier, private DesignWorkflow $designs) {}
 
     // ---- Permissions -------------------------------------------------------
 
@@ -52,7 +57,7 @@ class CreativeWorkflow
     /**
      * New creative: on a plan slot, or an extra on $date when $slot is null.
      *
-     * @param  array<string, mixed>  $data
+     * @param  array<string, mixed>  $data  FIELDS, plus design_id to use a Designer's design
      */
     public function create(Client $client, User $by, array $data, ?Slot $slot = null, ?CarbonImmutable $date = null): Creative
     {
@@ -63,17 +68,24 @@ class CreativeWorkflow
         } elseif (! $date) {
             throw ValidationException::withMessages(['date' => 'حدد يوم الكرييتف.']);
         }
+        $designId = $data['design_id'] ?? null;
         $data = $this->only($data);
         if (! isset($data['title'])) {
             throw ValidationException::withMessages(['title' => 'اكتب عنوان أو فكرة الكرييتف.']);
         }
 
-        return DB::transaction(function () use ($client, $by, $data, $slot, $date) {
+        return DB::transaction(function () use ($client, $by, $data, $slot, $date, $designId) {
             if ($slot && Creative::where('slot_id', $slot->id)->lockForUpdate()->exists()) {
                 throw ValidationException::withMessages(['title' => 'اليوم ده عليه كرييتف بالفعل. افتحه وعدّل عليه.']);
             }
 
+            $design = $designId ? $this->lockDesign($client, (int) $designId) : null;
+            if ($design) {
+                $data['design_link'] = $design->link;
+            }
+
             $creative = Creative::create($data + [
+                'design_id' => $design?->id,
                 'client_id' => $client->id,
                 'slot_id' => $slot?->id,
                 'date' => ($slot?->date ?? $date)->toDateString(),
@@ -82,6 +94,9 @@ class CreativeWorkflow
                 'created_by' => $by->id,
             ]);
             $this->log($creative, $by, 'created', null, S::Draft);
+            if ($design) {
+                $this->designUsed($design, $creative, $by);
+            }
 
             return $creative;
         });
@@ -100,6 +115,19 @@ class CreativeWorkflow
             $this->authorize($this->canEdit($by, $creative));
 
             $creative->fill($this->only($data));
+            $released = null;
+            $used = null;
+            if (array_key_exists('design_id', $data)) {
+                $newId = $data['design_id'] ? (int) $data['design_id'] : null;
+                if ($newId !== $creative->design_id) {
+                    $released = $creative->design;
+                    $used = $newId ? $this->lockDesign($creative->client, $newId) : null;
+                    $creative->design_id = $used?->id;
+                }
+            }
+            if ($creative->design_id) {
+                $creative->design_link = ($used ?? $creative->design)->link;
+            }
             if ($date && $creative->isExtra()) {
                 $creative->date = $date->toDateString();
             }
@@ -122,6 +150,13 @@ class CreativeWorkflow
             } else {
                 $creative->save();
                 $this->log($creative, $by, 'updated', $creative->status, $creative->status);
+            }
+
+            if ($released) {
+                $this->designs->log($released, $by, 'released', '"'.$creative->title.'"');
+            }
+            if ($used) {
+                $this->designUsed($used, $creative, $by);
             }
 
             return $creative;
@@ -154,7 +189,11 @@ class CreativeWorkflow
         DB::transaction(function () use ($creative, $by) {
             $creative = $this->fresh($creative);
             $this->authorize($this->canDelete($by, $creative));
+            $design = $creative->design;
             $creative->delete();
+            if ($design) {
+                $this->designs->log($design, $by, 'released', 'المسودة "'.$creative->title.'" اتمسحت');
+            }
         });
     }
 
@@ -299,6 +338,43 @@ class CreativeWorkflow
     public function url(Creative $creative): string
     {
         return route('clients.show', ['client' => $creative->client_id, 'month' => $creative->date->format('Y-m'), 'creative' => $creative->id]);
+    }
+
+    /** Approved designs of the client that no creative uses yet (plus $keep, the one this creative already uses). */
+    public function availableDesigns(Client $client, ?int $keep = null)
+    {
+        return Design::where('client_id', $client->id)
+            ->where(fn ($q) => $q->available()->when($keep, fn ($q) => $q->orWhere('id', $keep)))
+            ->with('designer:id,name')
+            ->latest('approved_at')->latest('id')
+            ->get();
+    }
+
+    /** The design an Admin picked: the client's, approved, and not used by another creative. */
+    private function lockDesign(Client $client, int $id): Design
+    {
+        $design = Design::where('client_id', $client->id)->lockForUpdate()->find($id);
+        if (! $design || $design->status !== DesignStatus::Approved) {
+            throw ValidationException::withMessages(['design_id' => 'الديزاين ده مش متاح. اختار ديزاين اتوافق عليه.']);
+        }
+        if (Creative::where('design_id', $design->id)->exists()) {
+            throw ValidationException::withMessages(['design_id' => 'الديزاين ده اتستخدم في كرييتف تاني. اختار غيره.']);
+        }
+
+        return $design;
+    }
+
+    private function designUsed(Design $design, Creative $creative, User $by): void
+    {
+        $this->designs->log($design, $by, 'used', '"'.$creative->title.'" يوم '.$creative->date->translatedFormat('j F'));
+        if ($design->designer && $design->designer_id !== $by->id) {
+            $this->notifier->send(
+                $design->designer,
+                'design_used',
+                $by->name.' استخدم "'.$design->title.'" ('.$creative->client->name.') في كرييتف يوم '.$creative->date->translatedFormat('l j F'),
+                route('designs.index', ['tab' => 'used']),
+            );
+        }
     }
 
     private function notifyLeadSubmitted(Creative $creative, User $by, bool $again): void

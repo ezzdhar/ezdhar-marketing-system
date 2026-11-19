@@ -36,7 +36,27 @@
                 @if (! $slotId)
                     <x-input label="اليوم" type="date" wire:model="date" />
                 @endif
-                <x-input label="لينك الديزاين" type="url" wire:model="design_link" placeholder="https://" hint="مطلوب قبل الإرسال للموافقة." />
+                @if ($this->designs->isNotEmpty())
+                    <div>
+                        <x-select label="ديزاين من الديزاينرز" wire:model.live="design_id">
+                            <option value="">لا، هحط لينك من عندي</option>
+                            @foreach ($this->designs as $d)
+                                <option value="{{ $d->id }}">{{ $d->title }} — {{ $d->type->label() }}{{ $d->designer ? ' · '.$d->designer->name : '' }}</option>
+                            @endforeach
+                        </x-select>
+                        @error('design_id')<p class="mt-1.5 text-xs text-danger-dark">{{ $message }}</p>@enderror
+                        <p class="mt-1.5 text-xs text-ink-soft">ديزاينات اتوافق عليها للعميل ده ولسه ما اتستخدمتش.</p>
+                    </div>
+                @endif
+                @if ($design_id !== '' && $design_id !== null)
+                    <div class="flex flex-wrap items-center gap-3 rounded-xl bg-cream/70 p-3 text-sm">
+                        <x-lucide-images class="size-5 text-brand-dark" />
+                        <span class="flex-1 text-ink">لينك الديزاين جاي من الديزاين اللي اخترته.</span>
+                        <a href="{{ $design_link }}" target="_blank" rel="noopener noreferrer" class="link inline-flex items-center gap-1 text-sm">فتح <x-lucide-external-link class="size-4" /></a>
+                    </div>
+                @else
+                    <x-input label="لينك الديزاين" type="url" wire:model="design_link" placeholder="https://" hint="مطلوب قبل الإرسال للموافقة." />
+                @endif
                 <x-textarea label="الكابشن" wire:model="caption" rows="5" />
                 <x-textarea label="الـ TOV" wire:model="tov" rows="2" hint="الافتراضي بتاع العميل، وتقدر تغيّره للكرييتف ده." />
                 <x-textarea label="ملاحظات" wire:model="notes" rows="2" />

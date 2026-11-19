@@ -32,18 +32,18 @@
             </fieldset>
 
             <div class="grid gap-7 sm:grid-cols-2">
-                @foreach (['adminIds' => ['الأدمنز', $this->admins], 'moderatorIds' => ['المودريتورز', $this->moderators]] as $list => [$label, $people])
+                @foreach (['adminIds' => ['الأدمنز', $this->admins], 'moderatorIds' => ['المودريتورز', $this->moderators], 'designerIds' => ['الديزاينرز (اختياري)', $this->designers]] as $list => [$label, $people])
                     <fieldset>
                         <legend class="mb-3 text-sm font-semibold text-ink">{{ $label }}</legend>
                         @if ($people->isEmpty())
-                            <p class="text-xs text-ink-soft">مفيش {{ $label }} لسه. ضيفهم من صفحة الموظفين.</p>
+                            <p class="text-xs text-ink-soft">مفيش {{ str_replace(' (اختياري)', '', $label) }} لسه. ضيفهم من صفحة الموظفين.</p>
                         @else
                             <div class="flex flex-wrap gap-2">
                                 @foreach ($people as $person)
                                     @php($on = in_array($person->id, $this->{$list}, true))
                                     <button type="button" wire:click="toggle('{{ $list }}', {{ $person->id }})" aria-pressed="{{ $on ? 'true' : 'false' }}"
                                         @class(['rounded-full border px-3.5 py-1.5 text-sm transition', 'border-brand bg-brand-light text-brand-dark' => $on, 'border-ink-light-active bg-white text-ink-dark-active hover:bg-ink-light' => ! $on])>
-                                        @if ($on)<x-lucide-check class="-mr-1 inline size-4" />@endif {{ $person->name }}
+                                        @if ($on)<x-lucide-check class="-mr-1 inline size-4" />@endif {{ $person->name }}@if ($person->specialty)<span class="text-xs opacity-70"> · {{ $person->specialty->label() }}</span>@endif
                                     </button>
                                 @endforeach
                             </div>

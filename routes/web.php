@@ -4,6 +4,7 @@ use App\Livewire\Account\Profile;
 use App\Livewire\Activity\Index as ActivityIndex;
 use App\Livewire\Approvals\Index as ApprovalsIndex;
 use App\Livewire\Dashboard\Index as Dashboard;
+use App\Livewire\Designs\Index as DesignsIndex;
 use App\Livewire\Notifications\Index as NotificationsIndex;
 use App\Livewire\Auth\ChangePassword;
 use App\Livewire\Auth\Login;
@@ -37,8 +38,12 @@ Route::middleware(['auth', 'active', 'remind.lead'])->group(function () {
         Route::get('/account', Profile::class)->name('profile');
         Route::get('/notifications', NotificationsIndex::class)->name('notifications.index');
 
-        Route::get('/clients', ClientsIndex::class)->name('clients.index');
-        Route::get('/clients/{client}', ClientsShow::class)->name('clients.show');
+        // Designers work only from the designs bank.
+        Route::middleware('role:lead,admin,moderator')->group(function () {
+            Route::get('/clients', ClientsIndex::class)->name('clients.index');
+            Route::get('/clients/{client}', ClientsShow::class)->name('clients.show');
+        });
+        Route::get('/designs', DesignsIndex::class)->middleware('role:lead,admin,designer')->name('designs.index');
         Route::get('/approvals', ApprovalsIndex::class)->middleware('role:lead,admin')->name('approvals.index');
 
         Route::get('/publishing', PublishingIndex::class)->middleware('role:moderator')->name('publishing.index');

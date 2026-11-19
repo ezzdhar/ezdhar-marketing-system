@@ -6,6 +6,8 @@ use App\Enums\CreativeStatus as S;
 use App\Enums\Role;
 use App\Models\Client;
 use App\Models\Creative;
+use App\Models\Design;
+use App\Enums\DesignStatus;
 use App\Models\Slot;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
@@ -128,6 +130,17 @@ class LeadDashboard
                 'title' => $count === 1 ? 'كرييتف واحد مستني موافقتك' : "{$count} كرييتفس مستنية موافقتك",
                 'detail' => 'أقربهم يوم '.$first->date->translatedFormat('l j F'),
                 'url' => route('approvals.index'),
+            ];
+        }
+
+        // 1b. Designers' designs waiting
+        $designs = Design::where('status', DesignStatus::AwaitingApproval->value)->whereHas('client', fn ($q) => $q->active())->count();
+        if ($designs) {
+            $tasks[] = [
+                'tone' => 'warning', 'icon' => 'images',
+                'title' => $designs === 1 ? 'ديزاين واحد مستني موافقتك' : "{$designs} ديزاينات مستنية موافقتك",
+                'detail' => 'بعد الموافقة الأدمنز يقدروا يحطوها في كرييتفس',
+                'url' => route('designs.index', ['tab' => 'awaiting']),
             ];
         }
 

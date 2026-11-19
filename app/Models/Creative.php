@@ -20,7 +20,7 @@ class Creative extends Model
     public const AT_RISK_DAYS = 2;
 
     protected $fillable = [
-        'client_id', 'slot_id', 'date', 'title', 'design_link', 'caption', 'tov', 'notes',
+        'client_id', 'slot_id', 'design_id', 'date', 'title', 'design_link', 'caption', 'tov', 'notes',
         'status', 'rejection_reason', 'admin_id', 'created_by',
         'submitted_at', 'approved_at', 'approved_by', 'published_at', 'published_by',
     ];
@@ -44,6 +44,12 @@ class Creative extends Model
     public function slot(): BelongsTo
     {
         return $this->belongsTo(Slot::class);
+    }
+
+    /** The Designer's design this creative uses, if the Admin picked one. */
+    public function design(): BelongsTo
+    {
+        return $this->belongsTo(Design::class);
     }
 
     public function admin(): BelongsTo
