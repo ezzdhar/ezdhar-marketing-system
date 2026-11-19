@@ -82,6 +82,8 @@ class CreativeWorkflow
             $design = $designId ? $this->lockDesign($client, (int) $designId) : null;
             if ($design) {
                 $data['design_link'] = $design->link;
+                // A design made for a Content Creator's text brings that text as the caption.
+                $data['caption'] ??= $design->content?->body;
             }
 
             $creative = Creative::create($data + [
@@ -344,7 +346,7 @@ class CreativeWorkflow
     {
         return Design::where('client_id', $client->id)
             ->where(fn ($q) => $q->available()->when($keep, fn ($q) => $q->orWhere('id', $keep)))
-            ->with('designer:id,name')
+            ->with(['designer:id,name', 'content:id,title,body'])
             ->latest('approved_at')->latest('id')
             ->get();
     }

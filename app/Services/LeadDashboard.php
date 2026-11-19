@@ -143,6 +143,17 @@ class LeadDashboard
             ];
         }
 
+        // 1c. Content Creators' texts waiting
+        $contents = \App\Models\Content::where('status', \App\Enums\ContentStatus::AwaitingApproval->value)->whereHas('client', fn ($q) => $q->active())->count();
+        if ($contents) {
+            $tasks[] = [
+                'tone' => 'warning', 'icon' => 'notebook-pen',
+                'title' => $contents === 1 ? 'كونتنت واحد مستني موافقتك' : "{$contents} كونتنت مستنيين موافقتك",
+                'detail' => 'بعد الموافقة بيروح للديزاينرز',
+                'url' => route('contents.index', ['tab' => 'awaiting']),
+            ];
+        }
+
         // 2. Late, then at risk — one task per client
         $grouped = collect($deadlines)->groupBy(fn ($d) => $d['state'].':'.$d['client']->id);
         foreach (['late', 'at_risk'] as $state) {

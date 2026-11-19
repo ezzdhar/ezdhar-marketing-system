@@ -33,6 +33,7 @@ class Navigation
                 ['label' => 'الرئيسية', 'route' => 'dashboard', 'icon' => 'layout-grid'],
                 ['label' => 'العملاء', 'route' => 'clients.index', 'icon' => 'users-round'],
                 ['label' => 'الموافقات', 'route' => 'approvals.index', 'icon' => 'clipboard-check'],
+                ['label' => 'الكونتنت', 'route' => 'contents.index', 'icon' => 'notebook-pen'],
                 ['label' => 'الديزاينات', 'route' => 'designs.index', 'icon' => 'images'],
                 ['label' => 'الموظفين', 'route' => 'users.index', 'icon' => 'user-cog'],
                 ['label' => 'المنصات', 'route' => 'platforms.index', 'icon' => 'share-2'],
@@ -41,6 +42,9 @@ class Navigation
                 ['label' => 'العملاء', 'route' => 'clients.index', 'icon' => 'users-round'],
                 ['label' => 'الموافقات', 'route' => 'approvals.index', 'icon' => 'clipboard-check'],
                 ['label' => 'الديزاينات', 'route' => 'designs.index', 'icon' => 'images'],
+            ],
+            Role::ContentCreator => [
+                ['label' => 'الكونتنت', 'route' => 'contents.index', 'icon' => 'notebook-pen'],
             ],
             Role::Designer => [
                 ['label' => 'الديزاينات', 'route' => 'designs.index', 'icon' => 'images'],

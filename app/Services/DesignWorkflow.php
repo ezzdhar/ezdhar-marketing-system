@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Enums\DesignStatus as S;
 use App\Enums\Specialty;
 use App\Models\Client;
+use App\Models\Content;
 use App\Models\Design;
 use App\Models\DesignEvent;
 use App\Models\User;
@@ -44,21 +45,40 @@ class DesignWorkflow
 
     // ---- Designer actions ----------------------------------------------------
 
-    /** @param  array<string, mixed>  $data  title, link, notes */
-    public function create(Client $client, User $by, array $data): Design
+    /**
+     * @param  array<string, mixed>  $data  title, link, notes
+     * @param  Content|null  $content  a Content Creator's approved text this design is made for;
+     *                                 then the Lead reviews both together
+     */
+    public function create(Client $client, User $by, array $data, ?Content $content = null): Design
     {
         $this->authorize($this->canCreate($by, $client));
+        if ($content && ! isset($data['title'])) {
+            $data['title'] = $content->title;
+        }
         $data = $this->only($data, required: true);
 
-        return DB::transaction(function () use ($client, $by, $data) {
+        return DB::transaction(function () use ($client, $by, $data, $content) {
+            if ($content) {
+                abort_unless($content->client_id === $client->id, 404);
+                $content = app(ContentWorkflow::class)->claim($content, $by); // locks it; refuses if someone else took it
+                if (Design::where('content_id', $content->id)->exists()) {
+                    throw ValidationException::withMessages(['link' => 'الكونتنت ده اترفعله ديزاين بالفعل.']);
+                }
+            }
+
             $design = Design::create($data + [
                 'client_id' => $client->id,
                 'designer_id' => $by->id,
-                'type' => $by->specialty ?? Specialty::Graphic,
+                'content_id' => $content?->id,
+                'type' => $content?->type ?? $by->specialty ?? Specialty::Graphic,
                 'status' => S::AwaitingApproval,
                 'submitted_at' => now(),
             ]);
-            $this->log($design, $by, 'submitted');
+            $this->log($design, $by, 'submitted', $content ? 'على كونتنت "'.$content->title.'"' : null);
+            if ($content) {
+                app(ContentWorkflow::class)->log($content, $by, 'designed');
+            }
             $this->notifyLead($design, $by, again: false);
 
             return $design;
@@ -125,6 +145,9 @@ class DesignWorkflow
             $design->fill(['status' => S::Approved, 'approved_at' => now(), 'approved_by' => $by->id, 'rejection_reason' => null])->save();
             $this->log($design, $by, 'approved');
 
+            if ($design->content?->writer) {
+                $this->notifier->send($design->content->writer, 'design_approved', 'اتوافق على الكونتنت "'.$design->content->title.'" مع الديزاين بتاعه ('.$design->client->name.')، وراحوا للأدمن', route('contents.index', ['content' => $design->content_id]));
+            }
             if ($design->designer) {
                 $this->notifier->send($design->designer, 'design_approved', 'اتوافق على "'.$design->title.'" ('.$design->client->name.')', route('designs.index', ['tab' => 'approved']));
             }
@@ -176,7 +199,7 @@ class DesignWorkflow
             $this->notifier->send(
                 $leads,
                 'design_submitted',
-                $by->name.($again ? ' عدّل وبعت تاني ' : ' رفع ديزاين ').'"'.$design->title.'" ('.$design->client->name.') للموافقة',
+                $by->name.($again ? ' عدّل وبعت تاني ' : ' رفع ديزاين ').'"'.$design->title.'" ('.$design->client->name.')'.($design->content_id ? ' مع الكونتنت بتاعه' : '').' للموافقة',
                 route('designs.index', ['design' => $design->id]),
             );
         }
@@ -208,7 +231,7 @@ class DesignWorkflow
 
     private function fresh(Design $design): Design
     {
-        return Design::with(['client', 'designer'])->lockForUpdate()->findOrFail($design->id);
+        return Design::with(['client', 'designer', 'content.writer'])->lockForUpdate()->findOrFail($design->id);
     }
 
     private function expect(Design $design, S ...$allowed): void

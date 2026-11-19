@@ -149,6 +149,9 @@ class CreativeForm extends Component
         if (trim($this->title) === '') {
             $this->title = $design->title;
         }
+        if (trim($this->caption) === '' && $design->content) {
+            $this->caption = $design->content->body;
+        }
         $this->resetValidation('design_link');
     }
 

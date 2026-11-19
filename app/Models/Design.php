@@ -14,7 +14,7 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
 class Design extends Model
 {
     protected $fillable = [
-        'client_id', 'designer_id', 'type', 'title', 'link', 'notes',
+        'client_id', 'designer_id', 'content_id', 'type', 'title', 'link', 'notes',
         'status', 'rejection_reason', 'submitted_at', 'approved_at', 'approved_by',
     ];
 
@@ -36,6 +36,12 @@ class Design extends Model
     public function designer(): BelongsTo
     {
         return $this->belongsTo(User::class, 'designer_id');
+    }
+
+    /** The Content Creator's text this design was made for, if any. */
+    public function content(): BelongsTo
+    {
+        return $this->belongsTo(Content::class);
     }
 
     /** The creative that uses this design, once an Admin picked it. */

@@ -92,6 +92,7 @@ class DemoData extends Command
             $mod = $make('مودريتور تجريبي', 'moderator', Role::Moderator);
             $graphic = $make('ديزاينر جرافيك تجريبي', 'graphic', Role::Designer, 'graphic');
             $video = $make('مونتير فيديو تجريبي', 'video', Role::Designer, 'video');
+            $writer = $make('كونتنت كرييتور تجريبي', 'writer', Role::ContentCreator);
 
             $month = PlanScheduler::currentMonth();
             $today = PlanScheduler::today();
@@ -108,7 +109,7 @@ class DemoData extends Command
                     'brief_link' => 'https://drive.google.com/demo-brief',
                 ]);
                 $client->platforms()->sync(Platform::where('active', true)->orderBy('sort')->limit(2 + $i)->pluck('id'));
-                $client->syncTeam(['admin' => [$admin->id], 'moderator' => [$mod->id], 'designer' => [$graphic->id, $video->id]]);
+                $client->syncTeam(['admin' => [$admin->id], 'moderator' => [$mod->id], 'content_creator' => [$writer->id], 'designer' => [$graphic->id, $video->id]]);
                 $scheduler->createInitialPlan($client, $count, $month, $lead);
                 $scheduler->ensureMonth($client->fresh(), $month);
 
@@ -143,6 +144,11 @@ class DemoData extends Command
                     }
                 }
 
+                // Content: one waiting for the Lead, one approved and waiting for a video.
+                $contents = app(\App\Services\ContentWorkflow::class);
+                $contents->create($client, $writer, ['title' => 'بوست العيد — '.$name, 'body' => "كل سنة وانتم طيبين 🎉\nعروض العيد من {$name}.", 'type' => 'graphic']);
+                $contents->approve($contents->create($client, $writer, ['title' => 'ريل المنتج — '.$name, 'body' => 'تعرّف على منتجنا الجديد في 15 ثانية.', 'type' => 'video']), $lead);
+
                 // Designs: one waiting, one approved and ready.
                 $designs->create($client, $video, ['title' => 'ريل تعريفي — '.$name, 'link' => 'https://drive.google.com/demo-reel']);
                 $ready = $designs->create($client, $graphic, ['title' => 'بوستر العرض — '.$name, 'link' => 'https://drive.google.com/demo-poster']);
@@ -151,7 +157,7 @@ class DemoData extends Command
         });
 
         $this->info('Demo data created. Employees (password '.self::PASSWORD.'):');
-        foreach (['admin', 'moderator', 'graphic', 'video'] as $who) {
+        foreach (['admin', 'moderator', 'writer', 'graphic', 'video'] as $who) {
             $this->line('  '.$who.self::DOMAIN);
         }
         $this->line('Remove it with: php artisan app:demo --remove'.(app()->isProduction() ? ' --force' : ''));

@@ -23,7 +23,7 @@ class Index extends Component
 {
     /** Tabs per role, in display order. */
     private const TABS = [
-        'designer' => ['needs_edits' => 'محتاج تعديل', 'awaiting' => 'مستني الموافقة', 'available' => 'جاهز', 'used' => 'اتستخدم'],
+        'designer' => ['contents' => 'كونتنت مستنيك', 'needs_edits' => 'محتاج تعديل', 'awaiting' => 'مستني الموافقة', 'available' => 'جاهز', 'used' => 'اتستخدم'],
         'lead' => ['awaiting' => 'مستني موافقتك', 'needs_edits' => 'رجع للتعديل', 'available' => 'جاهز', 'used' => 'اتستخدم'],
         'admin' => ['available' => 'جاهز للاستخدام', 'used' => 'اتستخدم'],
     ];
@@ -54,6 +54,10 @@ class Index extends Component
     public ?int $editingId = null;
 
     public int|string $formClient = '';
+
+    /** The content this design is made for, when uploading from "content waiting for you". */
+    #[Locked]
+    public ?int $contentId = null;
 
     public string $title = '';
 
@@ -123,8 +127,14 @@ class Index extends Component
     {
         $tabs = array_keys($this->tabs());
 
-        // A Designer with nothing to fix starts on what is waiting.
-        return $this->roleKey() === 'designer' && $this->counts()['needs_edits'] === 0 ? 'awaiting' : $tabs[0];
+        // A Designer starts on what to fix, then on content waiting for them, then on what is waiting.
+        if ($this->roleKey() === 'designer') {
+            $counts = $this->counts();
+
+            return $counts['needs_edits'] > 0 ? 'needs_edits' : ($counts['contents'] > 0 ? 'contents' : 'awaiting');
+        }
+
+        return $tabs[0];
     }
 
     public function setTab(string $tab): void
@@ -163,8 +173,26 @@ class Index extends Component
         };
     }
 
+    /** Approved content of the Designer's brands and type: free to take, or already taken by them, without a design yet. */
+    private function contentsForMe(): Builder
+    {
+        $user = auth()->user();
+
+        return \App\Models\Content::query()
+            ->where('status', \App\Enums\ContentStatus::Approved->value)
+            ->where('type', ($user->specialty ?? \App\Enums\Specialty::Graphic)->value)
+            ->whereHas('client', fn ($q) => $q->assignedTo($user, \App\Enums\Role::Designer))
+            ->where(fn ($q) => $q->whereNull('designer_id')->orWhere('designer_id', $user->id))
+            ->whereDoesntHave('design')
+            ->when($this->clientFilter !== '', fn ($q) => $q->where('client_id', (int) $this->clientFilter));
+    }
+
     private function forTab(string $tab): Builder
     {
+        if ($tab === 'contents') {
+            return $this->contentsForMe()->orderByRaw('designer_id is null')->orderBy('approved_at');
+        }
+
         return match ($tab) {
             'awaiting' => $this->scoped()->where('status', S::AwaitingApproval->value)->orderBy('submitted_at')->orderBy('id'),
             'needs_edits' => $this->scoped()->where('status', S::NeedsEdits->value)->latest('updated_at'),
@@ -176,8 +204,12 @@ class Index extends Component
     #[Computed]
     public function items(): Collection
     {
+        if ($this->tab === 'contents') {
+            return $this->forTab('contents')->with(['client:id,name', 'writer:id,name'])->limit(200)->get();
+        }
+
         return $this->forTab($this->tab)
-            ->with(['client:id,name', 'designer:id,name,specialty', 'creative:id,design_id,client_id,date,title,status'])
+            ->with(['client:id,name', 'designer:id,name,specialty', 'content:id,title', 'creative:id,design_id,client_id,date,title,status'])
             ->limit(200)->get();
     }
 
@@ -210,7 +242,7 @@ class Index extends Component
     public function opened(): ?Design
     {
         return $this->openId
-            ? $this->scoped()->with(['client', 'designer:id,name,specialty', 'creative', 'events.user:id,name'])->find($this->openId)
+            ? $this->scoped()->with(['client', 'designer:id,name,specialty', 'content.writer:id,name', 'creative', 'events.user:id,name'])->find($this->openId)
             : null;
     }
 
@@ -290,9 +322,44 @@ class Index extends Component
     {
         abort_unless(auth()->user()->isDesigner(), 403);
         $this->resetValidation();
-        $this->reset('editingId', 'title', 'link', 'notes', 'confirmDelete');
+        $this->reset('editingId', 'title', 'link', 'notes', 'confirmDelete', 'contentId');
         $this->formClient = $this->clientFilter !== '' ? $this->clientFilter : ($this->clientOptions->count() === 1 ? $this->clientOptions->keys()->first() : '');
         $this->showForm = true;
+    }
+
+    // ---- Content waiting for a design -------------------------------------------
+
+    public function claimContent(int $id, \App\Services\ContentWorkflow $workflow): void
+    {
+        $content = $this->contentsForMe()->findOrFail($id);
+        $workflow->claim($content, auth()->user());
+        unset($this->items);
+        $this->dispatch('toast', message: 'تمام، الكونتنت ده بقى عليك');
+    }
+
+    public function unclaimContent(int $id, \App\Services\ContentWorkflow $workflow): void
+    {
+        $content = $this->contentsForMe()->findOrFail($id);
+        $workflow->unclaim($content, auth()->user());
+        unset($this->items);
+        $this->dispatch('toast', message: 'سبته، وبقى متاح لباقي الديزاينرز');
+    }
+
+    /** Upload the design for a content (takes it if nobody did yet). */
+    public function designFor(int $id): void
+    {
+        $content = $this->contentsForMe()->findOrFail($id);
+        $this->create();
+        $this->contentId = $content->id;
+        $this->formClient = $content->client_id;
+        $this->title = $content->title;
+        unset($this->formContent);
+    }
+
+    #[Computed]
+    public function formContent(): ?\App\Models\Content
+    {
+        return $this->contentId ? \App\Models\Content::with('client:id,name')->find($this->contentId) : null;
     }
 
     public function edit(int $id): void
@@ -304,6 +371,8 @@ class Index extends Component
         $this->reset('confirmDelete');
         $this->showItem = false;
         $this->editingId = $design->id;
+        $this->contentId = $design->content_id;
+        unset($this->formContent);
         $this->formClient = $design->client_id;
         $this->title = $design->title;
         $this->link = $design->link;
@@ -322,7 +391,7 @@ class Index extends Component
     {
         abort_unless(auth()->user()->isDesigner(), 403);
         $this->validate([
-            'formClient' => $this->editingId ? ['nullable'] : ['required', 'integer', 'in:'.$this->clientOptions->keys()->implode(',')],
+            'formClient' => ($this->editingId || $this->contentId) ? ['nullable'] : ['required', 'integer', 'in:'.$this->clientOptions->keys()->implode(',')],
             'title' => ['required', 'string', 'max:150'],
             'link' => ['required', 'url:https,http', 'max:500'],
             'notes' => ['nullable', 'string', 'max:2000'],
@@ -338,13 +407,14 @@ class Index extends Component
             $design = $workflow->update($this->editing, $user, $data);
             $message = $before === S::NeedsEdits ? 'اتعدّل واتبعت للموافقة تاني' : 'اتحفظ';
         } else {
-            $design = $workflow->create(Client::findOrFail((int) $this->formClient), $user, $data);
-            $message = 'اترفع واتبعت للـ Team Leader';
+            $content = $this->contentId ? $this->contentsForMe()->findOrFail($this->contentId) : null;
+            $design = $workflow->create($content ? $content->client : Client::findOrFail((int) $this->formClient), $user, $data, $content);
+            $message = $content ? 'اترفع، والكونتنت والديزاين اتبعتوا للـ Team Leader مع بعض' : 'اترفع واتبعت للـ Team Leader';
         }
 
         $this->showForm = false;
         unset($this->items, $this->counts);
-        if (in_array($this->tab, ['needs_edits', 'available', 'used'], true) && $design->status === S::AwaitingApproval && $this->counts['needs_edits'] === 0) {
+        if (in_array($this->tab, ['contents', 'needs_edits', 'available', 'used'], true) && $design->status === S::AwaitingApproval && $this->counts['needs_edits'] === 0) {
             $this->tab = 'awaiting';
         }
         $this->dispatch('toast', message: $message);
