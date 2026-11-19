@@ -33,8 +33,8 @@
                 </thead>
                 <tbody class="divide-y divide-ink-light">
                     @foreach ($this->employees as $employee)
-                        <tr wire:key="u-{{ $employee->id }}" @class(['opacity-60' => ! $employee->active])>
-                            <td class="px-6 py-4">
+                        <tr wire:key="u-{{ $employee->id }}" @class(['bg-ink-light/40' => ! $employee->active])>
+                            <td @class(['px-6 py-4', 'opacity-60' => ! $employee->active])>
                                 <div class="flex items-center gap-3">
                                     <x-avatar :user="$employee" />
                                     <div class="min-w-0">
@@ -55,7 +55,7 @@
             {{-- Mobile cards --}}
             <ul class="divide-y divide-ink-light md:hidden">
                 @foreach ($this->employees as $employee)
-                    <li wire:key="um-{{ $employee->id }}" @class(['space-y-3 p-4', 'opacity-60' => ! $employee->active])>
+                    <li wire:key="um-{{ $employee->id }}" @class(['space-y-3 p-4', 'bg-ink-light/40' => ! $employee->active])>
                         <div class="flex items-center gap-3">
                             <x-avatar :user="$employee" />
                             <div class="min-w-0 flex-1">

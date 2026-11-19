@@ -96,7 +96,7 @@
     "src": "node_modules/@fontsource/cairo/files/cairo-latin-ext-700-normal.woff2"
   },
   "resources/css/app.css": {
-    "file": "assets/app-CNj9Kx0x.css",
+    "file": "assets/app-C6UBf-YC.css",
     "src": "resources/css/app.css",
     "isEntry": true,
     "name": "app",
@@ -105,7 +105,7 @@
     ]
   },
   "resources/js/app.js": {
-    "file": "assets/app-mbo10cI2.js",
+    "file": "assets/app-RllmKEWH.js",
     "name": "app",
     "src": "resources/js/app.js",
     "isEntry": true

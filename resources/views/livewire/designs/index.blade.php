@@ -217,7 +217,7 @@
                             @if ($role === 'designer')
                                 "{{ $o->creative->title }}" يوم {{ $o->creative->date->translatedFormat('l j F') }}
                             @else
-                                <a href="{{ route('clients.show', ['client' => $o->client_id, 'month' => $o->creative->date->format('Y-m'), 'creative' => $o->creative->id]) }}" wire:navigate class="link">"{{ $o->creative->title }}" يوم {{ $o->creative->date->translatedFormat('l j F') }}</a>
+                                <a href="{{ route('clients.show', ['client' => $o->client_id, 'month' => $o->creative->date->format('Y-m'), 'creative' => $o->creative->id]) }}" wire:navigate.hover class="link">"{{ $o->creative->title }}" يوم {{ $o->creative->date->translatedFormat('l j F') }}</a>
                             @endif
                         </dd>
                     </div>

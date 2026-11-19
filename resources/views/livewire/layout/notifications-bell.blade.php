@@ -28,6 +28,6 @@
                 <li class="px-4 py-8 text-center text-sm text-ink-soft">لا توجد إشعارات حاليًا</li>
             @endforelse
         </ul>
-        <a href="{{ route('notifications.index') }}" wire:navigate x-on:click="open = false" class="block border-t border-ink-light px-4 py-3 text-center text-xs font-semibold text-brand-dark hover:bg-ink-light/60">عرض كل الإشعارات</a>
+        <a href="{{ route('notifications.index') }}" wire:navigate.hover x-on:click="open = false" class="block border-t border-ink-light px-4 py-3 text-center text-xs font-semibold text-brand-dark hover:bg-ink-light/60">عرض كل الإشعارات</a>
     </div>
 </div>

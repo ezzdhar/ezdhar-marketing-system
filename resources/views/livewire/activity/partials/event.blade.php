@@ -16,7 +16,7 @@
         <p class="leading-relaxed text-ink">
             <b>{{ $event->user?->name ?? 'حساب اتمسح' }}</b> {{ $event->label() }}
             @if ($c)
-                <a href="{{ route('clients.show', ['client' => $c->client_id, 'month' => $c->date->format('Y-m'), 'creative' => $c->id]) }}" wire:navigate class="font-semibold text-brand-dark hover:underline">"{{ $c->title }}"</a>
+                <a href="{{ route('clients.show', ['client' => $c->client_id, 'month' => $c->date->format('Y-m'), 'creative' => $c->id]) }}" wire:navigate.hover class="font-semibold text-brand-dark hover:underline">"{{ $c->title }}"</a>
                 <span class="text-ink-soft">({{ $c->client?->name }})</span>
             @endif
         </p>

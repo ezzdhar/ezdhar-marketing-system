@@ -47,7 +47,7 @@
 
                     <div class="min-w-0 flex-1">
                         <div class="mb-1 flex flex-wrap items-center gap-2 text-xs text-ink-soft">
-                            <a href="{{ route('clients.show', $c->client_id) }}" wire:navigate class="font-semibold text-brand-dark hover:underline">{{ $c->client->name }}</a>
+                            <a href="{{ route('clients.show', $c->client_id) }}" wire:navigate.hover class="font-semibold text-brand-dark hover:underline">{{ $c->client->name }}</a>
                             <span>·</span>
                             <span>{{ $c->isExtra() ? 'إضافي' : 'بوست الخطة' }}</span>
                             @if ($c->admin)<span>·</span><span>{{ $c->admin->name }}</span>@endif
@@ -83,7 +83,7 @@
         <x-modal wire:model="showReview" :title="$r && $r->status === S::AwaitingApproval ? 'مراجعة الكرييتف' : 'تفاصيل الكرييتف'" maxWidth="max-w-2xl">
             @if ($showReview && $r)
                 <div class="mb-6 flex flex-wrap items-center gap-2 text-sm">
-                    <a href="{{ route('clients.show', ['client' => $r->client_id, 'month' => $r->date->format('Y-m')]) }}" wire:navigate class="font-semibold text-brand-dark hover:underline">{{ $r->client->name }}</a>
+                    <a href="{{ route('clients.show', ['client' => $r->client_id, 'month' => $r->date->format('Y-m')]) }}" wire:navigate.hover class="font-semibold text-brand-dark hover:underline">{{ $r->client->name }}</a>
                     <span class="text-ink-muted">·</span>
                     <span class="inline-flex items-center gap-1.5 text-ink"><x-lucide-calendar class="size-4 text-ink-dark" /> {{ $r->date->translatedFormat('l j F') }}</span>
                     <span class="text-ink-muted">·</span>
