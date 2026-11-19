@@ -11,6 +11,7 @@
 </head>
 <body class="min-h-dvh bg-cream">
     {{ $slot }}
+    <x-page-loader />
     @livewireScripts
 </body>
 </html>

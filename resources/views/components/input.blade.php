@@ -8,7 +8,7 @@
 <div {{ $attributes->only('class')->merge(['class' => 'relative']) }} @if($type === 'password') x-data="{ show: false }" @endif>
     <label for="{{ $id }}" class="absolute -top-2.5 right-4 z-10 px-1.5 text-xs {{ $surface }} {{ $hasError ? 'text-danger-dark' : 'text-ink-dark' }}">{{ $label }}</label>
     <input id="{{ $id }}"
-        @if($type === 'password') :type="show ? 'text' : 'password'" @else type="{{ $type }}" @endif
+        @if($type === 'password') type="password" :type="show ? 'text' : 'password'" @else type="{{ $type }}" @endif
         {{ $attributes->except('class')->merge([
             'class' => 'block h-14 w-full rounded-xl border px-4 text-sm text-ink placeholder:text-ink-muted transition focus:outline-none focus:ring-4 '
                 .$surface.' '

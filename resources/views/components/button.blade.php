@@ -13,7 +13,7 @@
     $classes = $base.' '.($variants[$variant] ?? $variants['primary']).' '.($sizes[$size] ?? $sizes['md']);
 @endphp
 @if ($href)
-    <a href="{{ $href }}" wire:navigate {{ $attributes->merge(['class' => $classes]) }}>
+    <a href="{{ $href }}" wire:navigate.hover {{ $attributes->merge(['class' => $classes]) }}>
         @if ($icon)<x-dynamic-component :component="'lucide-'.$icon" class="size-5" />@endif
         {{ $slot }}
     </a>

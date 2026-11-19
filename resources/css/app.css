@@ -63,3 +63,60 @@
     .chip { @apply inline-flex items-center rounded-full bg-ink-light px-3 py-1 text-xs text-ink-dark-active; }
     .link { @apply text-brand-dark underline underline-offset-4 hover:text-brand-dark-hover; }
 }
+
+
+/* ---- Loading feedback ------------------------------------------------------
+ * Branded full-screen loader while changing page or tab, and a circular spinner
+ * inside any button whose Livewire request is running (resources/js/app.js). */
+.ezdhar-loader {
+    position: fixed;
+    inset: 0;
+    z-index: 70;
+    display: grid;
+    place-items: center;
+    background: color-mix(in srgb, var(--color-cream) 82%, transparent);
+    backdrop-filter: blur(3px);
+    opacity: 0;
+    visibility: hidden;
+    transition: opacity 0.15s ease, visibility 0s linear 0.15s;
+}
+.ezdhar-loader.is-active {
+    opacity: 1;
+    visibility: visible;
+    transition: opacity 0.15s ease;
+}
+.ezdhar-ring {
+    border-radius: 9999px;
+    border: 3px solid color-mix(in srgb, var(--color-brand) 18%, transparent);
+    border-top-color: var(--color-brand);
+    animation: ezdhar-spin 0.8s linear infinite;
+}
+
+[data-busy] {
+    position: relative;
+    pointer-events: none;
+    color: transparent !important;
+}
+[data-busy] > * {
+    visibility: hidden;
+}
+[data-busy]::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    margin: auto;
+    width: 1.15em;
+    height: 1.15em;
+    border-radius: 9999px;
+    border: 2px solid var(--busy-color, currentColor);
+    border-top-color: transparent;
+    animation: ezdhar-spin 0.7s linear infinite;
+}
+
+@keyframes ezdhar-spin {
+    to { transform: rotate(360deg); }
+}
+
+/* Livewire's thin navigation bar: the "ازدهار" loader replaces it. (Turning it off in
+   config/livewire.php breaks Livewire 3.8: "Alpine is not defined".) */
+#nprogress { display: none !important; }

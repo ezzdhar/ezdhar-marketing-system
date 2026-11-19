@@ -18,7 +18,7 @@
     <aside class="fixed inset-y-0 right-0 z-40 flex w-72 translate-x-full flex-col bg-[#f7f7f7] shadow-[0_0_24px_rgba(0,0,0,0.06)] transition-transform duration-200 lg:sticky lg:top-0 lg:h-dvh lg:w-64 lg:translate-x-0"
            :class="nav && '!translate-x-0'" aria-label="القائمة الرئيسية">
         <div class="flex items-center justify-between px-6 pb-5 pt-7">
-            <a href="{{ route('home') }}" wire:navigate class="block" aria-label="ازدهار — الرئيسية">
+            <a href="{{ route('home') }}" wire:navigate.hover class="block" aria-label="ازدهار — الرئيسية">
                 <img src="{{ asset('images/logo.png') }}" alt="ازدهار" class="h-8 w-auto">
             </a>
             <button type="button" class="rounded-lg p-1.5 text-ink-dark hover:bg-ink-light-active lg:hidden" x-on:click="nav = false" aria-label="إغلاق القائمة">
@@ -46,7 +46,7 @@
         <div class="border-t border-ink-light-active bg-[#f2f2f2] px-6 py-5">
             <div class="flex items-center gap-3">
                 <x-avatar :user="$user" />
-                <a href="{{ route('profile') }}" wire:navigate class="min-w-0 flex-1 rounded-lg hover:opacity-80">
+                <a href="{{ route('profile') }}" wire:navigate.hover class="min-w-0 flex-1 rounded-lg hover:opacity-80">
                     <p class="truncate text-sm font-semibold text-ink">{{ $user->name }}</p>
                     <p class="text-xs text-brand-dark">{{ $user->roleTitle() }}</p>
                 </a>
@@ -68,7 +68,7 @@
                     <x-lucide-menu class="size-6" />
                 </button>
                 @isset($back)
-                    <a href="{{ $back }}" wire:navigate class="grid size-10 shrink-0 place-items-center rounded-full bg-ink-light text-ink-dark-active hover:bg-ink-light-active" aria-label="رجوع">
+                    <a href="{{ $back }}" wire:navigate.hover class="grid size-10 shrink-0 place-items-center rounded-full bg-ink-light text-ink-dark-active hover:bg-ink-light-active" aria-label="رجوع">
                         <x-lucide-arrow-right class="size-5" />
                     </a>
                 @endisset
@@ -97,6 +97,9 @@
 @if (session('toast'))
     <script>document.addEventListener('livewire:navigated', () => window.dispatchEvent(new CustomEvent('toast', { detail: { message: @js(session('toast')), type: 'success' } })), { once: true });</script>
 @endif
+@persist('ezdhar-loader')
+    <x-page-loader />
+@endpersist
 @livewireScripts
 </body>
 </html>

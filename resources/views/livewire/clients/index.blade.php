@@ -46,7 +46,7 @@
     @else
         <div class="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
             @foreach ($this->clients as $client)
-                <a href="{{ route('clients.show', $client) }}" wire:navigate wire:key="c-{{ $client->id }}"
+                <a href="{{ route('clients.show', $client) }}" wire:navigate.hover wire:key="c-{{ $client->id }}"
                    class="card group block p-5 transition hover:border-brand hover:shadow-[0_4px_24px_rgba(39,168,83,0.12)]">
                     <div class="mb-4 flex items-start justify-between gap-3">
                         <div class="flex min-w-0 items-center gap-3">

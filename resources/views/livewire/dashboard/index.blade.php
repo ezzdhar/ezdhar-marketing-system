@@ -25,7 +25,7 @@
             </div>
             <p class="mt-2 text-xs text-ink-soft">اتنشر {{ $t['published'] }} من {{ $t['planned'] }}</p>
         </div>
-        <a href="{{ route('approvals.index') }}" wire:navigate class="card block p-5 transition hover:border-amber-300">
+        <a href="{{ route('approvals.index') }}" wire:navigate.hover class="card block p-5 transition hover:border-amber-300">
             <p class="mb-2 flex items-center gap-1.5 text-xs text-ink-dark"><x-lucide-clipboard-check class="size-4 text-amber-600" /> مستني موافقتك</p>
             <p class="text-3xl font-bold text-ink">{{ $awaiting }}</p>
             <p class="mt-2 text-xs text-ink-soft">{{ $awaiting ? 'افتح صندوق الموافقات' : 'مفيش حاجة مستنياك' }}</p>
@@ -56,7 +56,7 @@
                 <ul class="-mx-2 space-y-1">
                     @foreach ($d['tasks'] as $i => $task)
                         <li wire:key="t-{{ $i }}">
-                            <a href="{{ $task['url'] }}" wire:navigate class="flex items-start gap-3 rounded-xl px-2 py-2.5 transition hover:bg-ink-light/70">
+                            <a href="{{ $task['url'] }}" wire:navigate.hover class="flex items-start gap-3 rounded-xl px-2 py-2.5 transition hover:bg-ink-light/70">
                                 <span class="grid size-9 shrink-0 place-items-center rounded-lg {{ $tones[$task['tone']] }}"><x-dynamic-component :component="'lucide-'.$task['icon']" class="size-5" /></span>
                                 <span class="min-w-0 flex-1">
                                     <span class="block text-sm font-semibold text-ink">{{ $task['title'] }}</span>
@@ -74,7 +74,7 @@
         <section class="card p-5 sm:p-6 lg:col-span-2" aria-labelledby="act-h">
             <div class="mb-2 flex items-center justify-between">
                 <h2 id="act-h" class="text-base font-bold text-ink">آخر النشاط</h2>
-                <a href="{{ route('activity.index') }}" wire:navigate class="link text-xs">السجل الكامل</a>
+                <a href="{{ route('activity.index') }}" wire:navigate.hover class="link text-xs">السجل الكامل</a>
             </div>
             @if ($this->activity->isEmpty())
                 <p class="py-10 text-center text-sm text-ink-soft">لسه مفيش نشاط.</p>
@@ -92,17 +92,17 @@
     <section class="card overflow-hidden" aria-labelledby="cl-h">
         <div class="flex items-center justify-between px-5 pt-5 sm:px-6">
             <h2 id="cl-h" class="text-base font-bold text-ink">العملاء الشهر ده</h2>
-            <a href="{{ route('clients.index') }}" wire:navigate class="link text-xs">كل العملاء</a>
+            <a href="{{ route('clients.index') }}" wire:navigate.hover class="link text-xs">كل العملاء</a>
         </div>
         @if ($d['clients']->isEmpty())
-            <p class="px-6 py-10 text-center text-sm text-ink-soft">لسه مفيش عملاء. <a href="{{ route('clients.index') }}" wire:navigate class="link">ضيف أول عميل</a></p>
+            <p class="px-6 py-10 text-center text-sm text-ink-soft">لسه مفيش عملاء. <a href="{{ route('clients.index') }}" wire:navigate.hover class="link">ضيف أول عميل</a></p>
         @else
             <ul class="mt-3 divide-y divide-ink-light">
                 @foreach ($d['clients'] as $client)
                     @php($p = $client->progress)
                     @php([$label, $tone] = \App\Services\ClientProgress::STATUSES[$p['status']])
                     <li wire:key="cl-{{ $client->id }}">
-                        <a href="{{ route('clients.show', $client) }}" wire:navigate class="grid grid-cols-[1fr_auto] items-center gap-x-4 gap-y-2 px-5 py-3.5 transition hover:bg-ink-light/50 sm:grid-cols-[minmax(0,14rem)_1fr_auto_auto] sm:px-6">
+                        <a href="{{ route('clients.show', $client) }}" wire:navigate.hover class="grid grid-cols-[1fr_auto] items-center gap-x-4 gap-y-2 px-5 py-3.5 transition hover:bg-ink-light/50 sm:grid-cols-[minmax(0,14rem)_1fr_auto_auto] sm:px-6">
                             <span class="flex min-w-0 items-center gap-3">
                                 <span class="grid size-9 shrink-0 place-items-center rounded-lg bg-brand-light text-sm font-semibold text-brand-dark">{{ $client->initial() }}</span>
                                 <span class="truncate text-sm font-semibold text-ink">{{ $client->name }}</span>
