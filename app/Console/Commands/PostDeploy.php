@@ -7,7 +7,7 @@ use Illuminate\Console\Command;
 /**
  * Runs after every `composer install` (composer.json post-install-cmd), which is what the
  * Hostinger Git deploy does after pulling. On production it migrates, seeds (idempotent:
- * the Lead and the platforms) and rebuilds the caches. Anywhere else it does nothing,
+ * the Lead and the platforms) and rebuilds the config and route caches. Anywhere else it does nothing,
  * so a local `composer install` is not affected.
  */
 class PostDeploy extends Command
@@ -30,10 +30,17 @@ class PostDeploy extends Command
             return self::SUCCESS;
         }
 
-        $this->call('optimize:clear');
+        // Migrate before anything touches the database cache: on the first deploy the
+        // cache table does not exist yet, and optimize:clear would fail on it.
+        $this->call('config:clear');
         $this->call('migrate', ['--force' => true]);
         $this->call('db:seed', ['--force' => true]);
-        $this->call('optimize');
+        // Compiled views are rebuilt on first use. (view:cache in this same process fails on
+        // the icon components, whose registration optimize:clear has just dropped.)
+        $this->call('cache:clear');
+        $this->call('view:clear');
+        $this->call('config:cache');
+        $this->call('route:cache');
 
         $this->info('Post-deploy done.');
 
