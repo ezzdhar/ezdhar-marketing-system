@@ -8,6 +8,7 @@ enum Role: string
     case Moderator = 'moderator';
     case ContentCreator = 'content_creator';
     case Designer = 'designer';
+    case Developer = 'developer';
 
     public function label(): string
     {
@@ -16,6 +17,7 @@ enum Role: string
             self::Moderator => 'Moderator',
             self::ContentCreator => 'Content Creator',
             self::Designer => 'Designer',
+            self::Developer => 'Developer',
         };
     }
 
@@ -26,6 +28,7 @@ enum Role: string
             self::Moderator => 'مودريتور',
             self::ContentCreator => 'كونتنت كرييتور',
             self::Designer => 'ديزاينر',
+            self::Developer => 'ديفلوبر',
         };
     }
 
@@ -37,7 +40,13 @@ enum Role: string
      */
     public static function assignable(): array
     {
-        return [self::Lead, self::Moderator, self::ContentCreator, self::Designer];
+        return [self::Lead, self::Moderator, self::ContentCreator, self::Designer, self::Developer];
+    }
+
+    /** Roles that can't be combined with others: Team Leader (full access) and Developer (suggestions only). */
+    public function standsAlone(): bool
+    {
+        return in_array($this, [self::Lead, self::Developer], true);
     }
 
     /** Roles that are assigned per client (everything but the Team Leader, who sees all). */
@@ -60,6 +69,7 @@ enum Role: string
             self::Moderator => 'المودريتورز',
             self::ContentCreator => 'الكونتنت كرييتورز',
             self::Designer => 'الديزاينرز',
+            self::Developer => 'الديفلوبرز',
         };
     }
 }

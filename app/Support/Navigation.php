@@ -22,6 +22,9 @@ class Navigation
             }
         }
 
+        // Everyone can send the Developer a suggestion.
+        $items['suggestions.index'] ??= ['label' => $user->hasRole(Role::Developer) ? 'الاقتراحات' : 'اقتراح للسيستم', 'route' => 'suggestions.index', 'icon' => 'lightbulb'];
+
         return array_values($items);
     }
 
@@ -46,6 +49,9 @@ class Navigation
             Role::Designer => [
                 ['label' => 'الديزاينات', 'route' => 'designs.index', 'icon' => 'images'],
                 ['label' => 'تاسكاتي', 'route' => 'tasks.index', 'icon' => 'list-ordered'],
+            ],
+            Role::Developer => [
+                ['label' => 'الاقتراحات', 'route' => 'suggestions.index', 'icon' => 'lightbulb'],
             ],
             Role::Moderator => [
                 ['label' => 'المنشورات', 'route' => 'publishing.index', 'icon' => 'clipboard-list'],

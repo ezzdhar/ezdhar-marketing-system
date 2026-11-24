@@ -129,7 +129,7 @@ trait ManagesTasks
     /** People a task can go to: every active employee but the Team Leaders. */
     public function taskPeople(): Collection
     {
-        return User::active()->whereDoesntHave('userRoles', fn ($q) => $q->where('role', 'lead'))->orderBy('name')->get();
+        return User::active()->whereDoesntHave('userRoles', fn ($q) => $q->whereIn('role', ['lead', 'developer']))->orderBy('name')->get();
     }
 
     public function taskClients(): Collection
