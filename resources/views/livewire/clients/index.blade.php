@@ -22,11 +22,11 @@
         </div>
         <div class="flex flex-wrap gap-2" role="tablist">
             @foreach (['' => 'كل العملاء'] + array_map(fn ($s) => $s[0], \App\Services\ClientProgress::STATUSES) as $value => $label)
-                <button type="button" wire:click="$set('status', '{{ $value }}')" role="tab" aria-selected="{{ $status === $value ? 'true' : 'false' }}"
+                <button type="button" wire:click="setStatus('{{ $value }}')" role="tab" aria-selected="{{ $status === $value && ! $archived ? 'true' : 'false' }}"
                     @class(['rounded-lg px-3.5 py-1.5 text-xs transition', 'bg-brand text-white' => $status === $value && ! $archived, 'bg-ink-light text-ink-dark-active hover:bg-ink-light-active' => $status !== $value || $archived])>{{ $label }}</button>
             @endforeach
             @if (auth()->user()->isLead())
-                <button type="button" wire:click="$toggle('archived')" @class(['rounded-lg px-3.5 py-1.5 text-xs transition', 'bg-ink text-white' => $archived, 'bg-ink-light text-ink-dark-active hover:bg-ink-light-active' => ! $archived])>
+                <button type="button" wire:click="toggleArchived" @class(['rounded-lg px-3.5 py-1.5 text-xs transition', 'bg-ink text-white' => $archived, 'bg-ink-light text-ink-dark-active hover:bg-ink-light-active' => ! $archived])>
                     <x-lucide-archive class="inline size-3.5" /> المؤرشفين
                 </button>
             @endif
