@@ -275,4 +275,24 @@ class ClientsTest extends TestCase
         Livewire::test(UsersIndex::class)->call('confirmDeactivate', $admin->id)->call('deactivate');
         $this->assertFalse($admin->fresh()->active);
     }
+
+    public function test_status_tabs_leave_the_archive(): void
+    {
+        $active = $this->makeClient();
+        $archived = $this->makeClient();
+        $archived->update(['archived_at' => now()]);
+        $this->actingAs($this->lead);
+
+        Livewire::test(Index::class)
+            ->call('toggleArchived')
+            ->assertSet('archived', true)
+            ->assertSee($archived->name)->assertDontSee($active->name)
+            ->call('setStatus', '')
+            ->assertSet('archived', false)
+            ->assertSee($active->name)->assertDontSee($archived->name)
+            ->call('setStatus', 'late')
+            ->call('toggleArchived')
+            ->assertSet('status', '')
+            ->assertSee($archived->name);
+    }
 }
