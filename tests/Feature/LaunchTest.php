@@ -42,4 +42,27 @@ class LaunchTest extends TestCase
     {
         $this->get('/no-such-page')->assertNotFound()->assertSee('الصفحة دي مش موجودة');
     }
+
+    public function test_lead_creates_and_removes_demo_accounts_from_the_employees_page(): void
+    {
+        $this->seed();
+        $lead = User::withRole('lead')->first();
+        $lead->update(['must_change_password' => false]);
+
+        \Livewire\Livewire::actingAs($lead)->test(\App\Livewire\Users\Index::class)
+            ->call('createDemo')
+            ->set('showDemo', true)
+            ->assertSee('demo1234')
+            ->assertSee('writer'.DemoData::DOMAIN);
+        $this->assertSame(2, \App\Models\Task::count());
+
+        \Livewire\Livewire::actingAs($lead)->test(\App\Livewire\Users\Index::class)->call('removeDemo');
+        $this->assertSame(0, Client::count());
+        $this->assertSame(0, \App\Models\Task::count());
+        $this->assertSame(1, User::count());
+        $this->assertSame(0, UserNotification::count());
+
+        $mod = User::factory()->moderator()->create();
+        \Livewire\Livewire::actingAs($mod)->test(\App\Livewire\Users\Index::class)->assertForbidden();
+    }
 }

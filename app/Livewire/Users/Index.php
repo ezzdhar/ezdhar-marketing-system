@@ -375,6 +375,35 @@ class Index extends Component
         return $out;
     }
 
+    // ---- Demo accounts (team trial) -------------------------------------------
+
+    public bool $showDemo = false;
+
+    public function demoExists(): bool
+    {
+        return User::where('email', 'like', '%'.\App\Console\Commands\DemoData::DOMAIN)->exists();
+    }
+
+    /** Demo employees with demo brands, days in every stage and a couple of standalone tasks. */
+    public function createDemo(): void
+    {
+        abort_unless(auth()->user()->isLead(), 403);
+        if (! $this->demoExists()) {
+            \Illuminate\Support\Facades\Artisan::call('app:demo', ['--force' => true]);
+        }
+        unset($this->employees, $this->counts);
+        $this->dispatch('toast', message: 'اتعملت الحسابات التجريبية');
+    }
+
+    public function removeDemo(): void
+    {
+        abort_unless(auth()->user()->isLead(), 403);
+        \Illuminate\Support\Facades\Artisan::call('app:demo', ['--remove' => true, '--force' => true]);
+        $this->showDemo = false;
+        unset($this->employees, $this->counts);
+        $this->dispatch('toast', message: 'اتمسحت البيانات التجريبية كلها');
+    }
+
     public function render()
     {
         return view('livewire.users.index')

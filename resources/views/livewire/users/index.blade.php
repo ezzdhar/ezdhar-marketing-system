@@ -1,6 +1,7 @@
 <div>
     <x-page-header title="الموظفين" subtitle="أضف الموظفين وأدوارهم، وتحكم في حساباتهم. الموظف ممكن يبقى ليه أكتر من دور.">
         <x-slot:actions>
+            <x-button variant="secondary" icon="flask-conical" wire:click="$set('showDemo', true)">حسابات تجريبية</x-button>
             <x-button icon="plus" wire:click="create">موظف جديد</x-button>
         </x-slot:actions>
     </x-page-header>
@@ -221,6 +222,32 @@
                     <x-button variant="neutral" x-on:click="open = false">إلغاء</x-button>
                 </div>
             </div>
+        @endif
+    </x-modal>
+    <x-modal wire:model="showDemo" title="حسابات تجريبية" maxWidth="max-w-xl">
+        @if ($showDemo)
+            @if ($this->demoExists())
+                <p class="mb-4 text-sm text-ink-dark">ادخل بأي حساب من دول في متصفح تاني (أو نافذة تصفح خفي) وجرّب الشغل من ناحيته. كلمة المرور لكلهم: <b class="ltr inline-block">{{ \App\Console\Commands\DemoData::PASSWORD }}</b></p>
+                <ul class="mb-6 space-y-2 text-sm">
+                    @foreach (\App\Models\User::where('email', 'like', '%'.\App\Console\Commands\DemoData::DOMAIN)->get() as $demo)
+                        <li class="flex items-center justify-between gap-3 rounded-xl bg-ink-light/60 px-3 py-2">
+                            <span class="font-semibold">{{ $demo->name }} <span class="text-xs font-normal text-ink-soft">· {{ $demo->roleTitle() }}</span></span>
+                            <span class="ltr text-xs">{{ $demo->email }}</span>
+                        </li>
+                    @endforeach
+                </ul>
+                <p class="mb-4 rounded-xl bg-amber-50 p-3 text-xs text-amber-900">كل حاجة تجريبية اسمها بيبدأ بـ "تجريبي". لما تخلّص، امسحها كلها بزرار واحد.</p>
+                <div class="flex flex-wrap gap-3">
+                    <x-button variant="danger" icon="trash-2" wire:click="removeDemo" loading="removeDemo" wire:confirm="تمسح كل البيانات التجريبية (العملاء والموظفين والتاسكات التجريبية)؟">امسح البيانات التجريبية</x-button>
+                    <x-button variant="neutral" x-on:click="open = false">قفل</x-button>
+                </div>
+            @else
+                <p class="mb-4 text-sm leading-relaxed text-ink-dark">هيتعمل حساب لكل دور (مودريتور، كونتنت كرييتور، ديزاينر جرافيك، ديزاينر فيديو) و3 عملاء تجريبيين فيهم أيام في كل المراحل، وتاسكين منفصلين. كله بيبدأ بـ "تجريبي" وتقدر تمسحه بزرار واحد.</p>
+                <div class="flex flex-wrap gap-3">
+                    <x-button icon="flask-conical" wire:click="createDemo" loading="createDemo">اعمل الحسابات التجريبية</x-button>
+                    <x-button variant="neutral" x-on:click="open = false">إلغاء</x-button>
+                </div>
+            @endif
         @endif
     </x-modal>
 </div>
