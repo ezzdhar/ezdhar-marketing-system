@@ -26,6 +26,8 @@ Internal tool for one agency. Replaces a Google Sheet. Arabic, RTL, Cairo font, 
 - The Lead's "manual" extra is a **request** (`status=requested`, `brief`, writer, optional Designer) that becomes the writer's task.
 - Content stage for display: `Content::stage()` / `STAGES` (requested → … → published). Every change writes `content_events` / `design_events` / `creative_events`.
 - Legacy creatives (no content, made by Admins) still show and the Lead can finish them.
+- **Task queues** (`App\Services\TaskQueue`): every Content Creator, Designer and Moderator has one queue — `write:ID` (requested / sent-back contents), `design:ID` (contents given to them with no design or a design sent back), `publish:ID` (approved creatives of their clients), `task:ID` (standalone tasks). Order: anything sent back for edits first (automatically), then the Lead's order (`task_orders`, set with the arrows on `/users/{user}/tasks`), then by date. **Lock**: an employee can only act on the first item (`assertNext` in ContentWorkflow::update, DesignWorkflow::create/update, CreativeWorkflow::publish, TaskWorkflow::submit). Writing on empty plan days is not in the queue.
+- **Standalone tasks** (`tasks`, `App\Services\TaskWorkflow`): Lead sends title + text (+ optional client, due date) to any employee → `open` → employee submits a note / link (`submitted`) → Lead closes (`done`) or sends it back with a reason (back to `open`, top of the queue). `/tasks`: employees see "تاسكاتي"; the Lead sees the team and what waits for review. Open tasks move with the employee's main role on handover.
 - Creative statuses: `draft` → `awaiting_approval` → `approved` → `published`; or `awaiting_approval` → `needs_edits` (reason **required**, server-side) → `awaiting_approval`.
 - On final-look approval the creative goes **straight to the Moderator queue**.
 - To confirm publishing, the Moderator must give the **link of the post on every one of the client's platforms** (`creative_posts`, validated server-side); "تم النشر" stays disabled until all are filled. The Lead sees the links on the creative and in its history.
@@ -45,7 +47,7 @@ Internal tool for one agency. Replaces a Google Sheet. Arabic, RTL, Cairo font, 
 - Calendar week starts on Saturday. Timezone Africa/Cairo.
 
 ## Notifications (in-app only, polled)
-content submitted / fixed → Leads · content requested → its writer (cancelled → writer) · content approved → writer + the chosen Designer · content needs edits (reason) → writer · Designer changed → new + old Designer · design uploaded / fixed → Leads · design needs edits (reason) → Designer · design approved → Designer + writer; creative ready for the final look → the other Leads · creative approved → client's Moderators + writer + Designer · sent back from the final look → writer or Designer · published → Leads + writer + Designer · edited after approval → Moderators · moved → writer, Designer (+ Moderators if approved) · publish undone → Moderators · work reassigned → new owner · client pages all ready → Lead · 5 days before month end → Lead.
+content submitted / fixed → Leads · content requested → its writer (cancelled → writer) · content approved → writer + the chosen Designer · content needs edits (reason) → writer · Designer changed → new + old Designer · design uploaded / fixed → Leads · design needs edits (reason) → Designer · design approved → Designer + writer; creative ready for the final look → the other Leads · creative approved → client's Moderators + writer + Designer · sent back from the final look → writer or Designer · published → Leads + writer + Designer · edited after approval → Moderators · moved → writer, Designer (+ Moderators if approved) · publish undone → Moderators · work reassigned → new owner · client pages all ready → Lead · 5 days before month end → Lead · task sent → employee · task delivered → Leads · task closed / sent back → employee · Lead moves an item to the top → employee.
 
 ## Design
 Figma tokens live in `resources/css/app.css` (`brand-*` green, `danger-*` red, `ink-*` grey, `cream`). Shared Blade components in `resources/views/components` (button, input with on-border label, select, badge, modal, empty-state, avatar, page-header). Icons: `blade-lucide-icons` (`<x-lucide-name />`). Inside a component tag, never put `@if` directives — wrap in an element instead (Blade won't compile it).
@@ -58,7 +60,7 @@ Figma tokens live in `resources/css/app.css` (`brand-*` green, `danger-*` red, `
 5. ✅ Publishing (Moderator): today/late/published, copy caption, confirm publish, Lead undo.
 5b. ✅ Designers: Designer role + specialty, Lead review.
 7. ✅ Contents decide the days (no Admin): calendars for writer/Designer, final look, swaps, requests, references + TOV per content.
-8. Next: task priorities per employee (Lead orders them; locked to the next one) and standalone tasks.
+8. ✅ Task queues: each employee's queue in the Lead's order, locked to the first; standalone tasks. (How tasks look for employees is still to be decided by the product owner.)
 6. Polish & launch: mobile pass, empty/error states, demo data, deploy, team trial.
 
 ## Implementation notes

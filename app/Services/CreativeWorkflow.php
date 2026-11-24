@@ -262,6 +262,7 @@ class CreativeWorkflow
             $this->expect($creative, S::Approved);
             $this->authorize($this->canPublish($by, $creative));
             $this->expectVersion($creative, $seenVersion);
+            app(TaskQueue::class)->assertNext($by, 'publish:'.$creative->id);
 
             $platforms = $creative->client->platforms()->get();
             $urls = [];

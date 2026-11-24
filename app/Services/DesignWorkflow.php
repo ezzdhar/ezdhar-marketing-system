@@ -69,6 +69,7 @@ class DesignWorkflow
                 throw ValidationException::withMessages(['link' => 'الكونتنت ده اترفعله ديزاين بالفعل.']);
             }
             $this->authorize($this->canDesign($by, $content));
+            app(TaskQueue::class)->assertNext($by, 'design:'.$content->id);
 
             $design = Design::create($data + [
                 'client_id' => $client->id,
@@ -96,6 +97,9 @@ class DesignWorkflow
         return DB::transaction(function () use ($design, $by, $data) {
             $design = $this->fresh($design);
             $this->authorize($this->canEdit($by, $design));
+            if ($design->content_id) {
+                app(TaskQueue::class)->assertNext($by, 'design:'.$design->content_id);
+            }
 
             $design->fill($this->only($data, required: false));
             $resubmit = $design->status === S::NeedsEdits;

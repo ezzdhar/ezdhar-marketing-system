@@ -6,7 +6,11 @@
 <div class="rounded-2xl border border-ink-light-active bg-cream/60 p-4 sm:p-5">
     @error('status')<p class="mb-3 rounded-lg bg-danger-light p-3 text-sm text-danger-darker" role="alert">{{ $message }}</p>@enderror
 
-    @if ($this->canPublish())
+    @error('queue')<p class="mb-3 rounded-lg bg-danger-light p-3 text-sm text-danger-darker" role="alert">{{ $message }}</p>@enderror
+    @if ($this->publishLocked())
+        <p class="flex items-start gap-2 text-sm text-ink-dark"><x-lucide-lock class="mt-0.5 size-4 shrink-0" /> الكرييتف ده لسه مش عليه الدور. انشر اللي قبله الأول حسب الترتيب في "تاسكاتي".</p>
+        <a href="{{ route('tasks.index') }}" wire:navigate.hover class="link mt-2 inline-block text-sm">افتح تاسكاتي</a>
+    @elseif ($this->canPublish())
         {{-- "تم النشر" works only once every platform has the link of the published post. --}}
         <div x-data="{
                 total: {{ $platforms->count() }},

@@ -153,6 +153,7 @@ class DemoData extends Command
                     }
                     $creative = $creatives->approve($creative, $lead);
                     if ($daysAway < 0 && $k % 4 !== 1) {
+                        app(\App\Services\TaskQueue::class)->move($mod, 'publish:'.$creative->id, 'top', $lead);
                         $creatives->publish($creative, $mod, null, $client->platforms()->pluck('platforms.id')->mapWithKeys(fn ($id) => [$id => 'https://example.com/post/'.$creative->id.'-'.$id])->all()); // a few past ones stay approved → late
                     }
                 }

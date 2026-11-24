@@ -90,6 +90,7 @@
                     <h2 id="todo-h" class="mb-3 text-base font-bold text-ink">مطلوب منك</h2>
                     <ul class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
                         @foreach ($this->todo as $t)
+                            @php($turn = $this->queueKeys->search('write:'.$t->id))
                             <li wire:key="todo-{{ $t->id }}">
                                 <button type="button" wire:click="edit({{ $t->id }})" @class([
                                     'card flex w-full items-start gap-3 p-4 text-start transition hover:border-brand',
@@ -100,7 +101,7 @@
                                     </span>
                                     <span class="min-w-0 flex-1">
                                         <span class="block text-xs text-ink-soft">{{ $t->client->name }} · {{ $t->date->translatedFormat('l j F') }}</span>
-                                        <span class="block truncate text-sm font-semibold text-ink">{{ $t->title }}</span>
+                                        <span class="block truncate text-sm font-semibold text-ink">@if ($turn !== false)<span @class(['me-1 inline-grid size-5 place-items-center rounded-full text-[11px] font-bold', 'bg-brand text-white' => $turn === 0, 'bg-ink-light text-ink-dark-active' => $turn > 0])>{{ $turn + 1 }}</span>@endif{{ $t->title }}@if ($turn > 0) <x-lucide-lock class="inline size-3.5 text-ink-soft" />@endif</span>
                                         <span @class(['mt-0.5 block line-clamp-1 text-xs', 'text-danger-dark' => $t->status === S::NeedsEdits, 'text-ink-dark' => $t->status !== S::NeedsEdits])>
                                             {{ $t->status === S::NeedsEdits ? $t->rejection_reason : 'طلب: '.$t->brief }}
                                         </span>
@@ -268,6 +269,10 @@
                         <p class="whitespace-pre-line">{{ $e->brief }}</p>
                     </div>
                 @endif
+                @if ($this->locked())
+                    <p class="mb-6 flex items-start gap-2 rounded-xl bg-ink-light p-4 text-sm text-ink-dark"><x-lucide-lock class="mt-0.5 size-4 shrink-0" /> ده لسه مش عليه الدور. خلّص اللي قبله الأول حسب الترتيب في "تاسكاتي"، وبعدها تقدر تبعته.</p>
+                @endif
+                @error('queue')<p class="mb-6 rounded-lg bg-danger-light p-3 text-sm text-danger-darker" role="alert">{{ $message }}</p>@enderror
                 <form wire:submit="save" class="space-y-6" novalidate>
                     <div class="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
                         <span><span class="text-ink-dark">البراند:</span> <b>{{ $e?->client?->name ?? $this->client?->name }}</b></span>
@@ -317,7 +322,7 @@
                     <x-textarea label="ملاحظات للديزاينر (اختياري)" wire:model="notes" rows="2" />
                     @error('date')<p class="text-sm text-danger-dark">{{ $message }}</p>@enderror
                     <div class="flex flex-wrap items-center gap-3">
-                        <x-button type="submit" icon="send" loading="save">{{ in_array($e?->status, [S::NeedsEdits, S::Requested], true) ? 'إرسال للموافقة' : ($editingId ? 'حفظ' : 'إرسال للموافقة') }}</x-button>
+                        <x-button type="submit" icon="send" loading="save" :disabled="$this->locked()">{{ in_array($e?->status, [S::NeedsEdits, S::Requested], true) ? 'إرسال للموافقة' : ($editingId ? 'حفظ' : 'إرسال للموافقة') }}</x-button>
                         <x-button variant="neutral" x-on:click="open = false">إلغاء</x-button>
                         @if ($e && $workflow->canDelete(auth()->user(), $e))
                             <button type="button" wire:click="$set('confirmDelete', true)" class="ms-auto inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm text-danger-dark hover:bg-danger-light">

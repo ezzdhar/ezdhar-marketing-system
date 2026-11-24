@@ -221,7 +221,8 @@ class Index extends Component
     {
         return $this->scoped()->where('writer_id', auth()->id())
             ->whereIn('status', [S::Requested->value, S::NeedsEdits->value])
-            ->with('client:id,name')->orderBy('date')->limit(50)->get();
+            ->with('client:id,name')->orderBy('date')->limit(50)->get()
+            ->sortBy(fn ($c) => $this->queueKeys()->search('write:'.$c->id) === false ? PHP_INT_MAX : $this->queueKeys()->search('write:'.$c->id))->values();
     }
 
     // ---- One content -------------------------------------------------------
@@ -415,6 +416,13 @@ class Index extends Component
         $this->resetValidation('references.*');
     }
 
+    /** The open request / text sent back is in the writer's queue but not first. */
+    public function locked(): bool
+    {
+        return $this->editingId !== null
+            && ! app(\App\Services\TaskQueue::class)->isNext(auth()->user(), 'write:'.$this->editingId);
+    }
+
     #[Computed]
     public function editing(): ?Content
     {
@@ -469,6 +477,13 @@ class Index extends Component
         $this->editingId = null;
         unset($this->board, $this->todo);
         $this->dispatch('toast', message: 'اتمسح الكونتنت');
+    }
+
+    /** The user's queue order (keys), for numbering and locking the lists here. */
+    #[Computed]
+    public function queueKeys(): \Illuminate\Support\Collection
+    {
+        return app(\App\Services\TaskQueue::class)->items(auth()->user())->pluck('key');
     }
 
     public function render()
