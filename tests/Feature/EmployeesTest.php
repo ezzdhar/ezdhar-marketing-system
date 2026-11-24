@@ -100,7 +100,7 @@ class EmployeesTest extends TestCase
         Livewire::test(Index::class)->call('edit', $mona->id)->call('toggleRole', 'content_creator')->call('save')->assertHasNoErrors();
         $mona = $mona->fresh();
         $this->assertTrue($mona->isModerator() && $mona->isContentCreator());
-        $this->assertSame(['publishing.index', 'clients.index', 'tasks.index', 'contents.index'], array_column(\App\Support\Navigation::for($mona), 'route'));
+        $this->assertSame(['publishing.index', 'clients.index', 'tasks.index', 'contents.index', 'suggestions.index'], array_column(\App\Support\Navigation::for($mona), 'route'));
 
         // Remove Moderator: she is the only Moderator on the client → handover first.
         $page = Livewire::test(Index::class)->call('edit', $mona->id)->set('roles', ['content_creator'])->call('save')

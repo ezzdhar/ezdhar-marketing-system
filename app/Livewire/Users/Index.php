@@ -130,10 +130,11 @@ class Index extends Component
 
         if (in_array($value, $this->roles, true)) {
             $this->roles = array_values(array_diff($this->roles, [$value]));
-        } elseif ($role === Role::Lead) {
-            $this->roles = [Role::Lead->value];
+        } elseif ($role->standsAlone()) {
+            $this->roles = [$value];
         } else {
-            $this->roles = [...array_values(array_diff($this->roles, [Role::Lead->value])), $value];
+            $alone = array_map(fn (Role $r) => $r->value, array_filter(Role::cases(), fn (Role $r) => $r->standsAlone()));
+            $this->roles = [...array_values(array_diff($this->roles, $alone)), $value];
         }
     }
 
@@ -153,8 +154,8 @@ class Index extends Component
 
         $data = $this->validate($rules, ['roles.required' => 'اختار دور واحد على الأقل.', 'roles.min' => 'اختار دور واحد على الأقل.'], ['roles' => 'الدور']);
         $roles = array_map(fn ($v) => Role::from($v), $data['roles']);
-        if (in_array(Role::Lead, $roles, true) && count($roles) > 1) {
-            $this->addError('roles', 'الـ Team Leader دور لوحده، مينفعش يتجمع مع أدوار تانية.');
+        if (count($roles) > 1 && ($alone = collect($roles)->first(fn (Role $r) => $r->standsAlone()))) {
+            $this->addError('roles', 'الـ '.$alone->label().' دور لوحده، مينفعش يتجمع مع أدوار تانية.');
 
             return;
         }
