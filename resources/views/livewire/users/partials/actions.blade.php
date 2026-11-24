@@ -2,6 +2,9 @@
     <p class="text-end text-xs text-ink-soft">{{ $employee->isOwner() ? 'صاحب الحساب — محدش يقدر يعدّله أو يمسحه' : 'تيم ليدر — صاحب الحساب بس يقدر يعدّله' }}</p>
 @else
 <div class="flex flex-wrap items-center justify-end gap-1">
+    @unless ($employee->isLead())
+        <x-button variant="ghost" size="sm" icon="list-ordered" :href="route('users.tasks', $employee)">التاسكات</x-button>
+    @endunless
     <x-button variant="ghost" size="sm" icon="pencil" wire:click="edit({{ $employee->id }})">تعديل</x-button>
     <x-button variant="ghost" size="sm" icon="key-round" wire:click="openReset({{ $employee->id }})">كلمة المرور</x-button>
     @if ($employee->active)

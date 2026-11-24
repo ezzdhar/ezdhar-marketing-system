@@ -35,18 +35,22 @@ class Navigation
                 ['label' => 'الكرييتفز', 'route' => 'approvals.index', 'icon' => 'clipboard-check'],
                 ['label' => 'الكونتنت', 'route' => 'contents.index', 'icon' => 'notebook-pen'],
                 ['label' => 'الديزاينات', 'route' => 'designs.index', 'icon' => 'images'],
+                ['label' => 'التاسكات', 'route' => 'tasks.index', 'icon' => 'list-ordered'],
                 ['label' => 'المنصات', 'route' => 'platforms.index', 'icon' => 'share-2'],
                 ['label' => 'الموظفين', 'route' => 'users.index', 'icon' => 'user-cog'],
             ],
             Role::ContentCreator => [
                 ['label' => 'الكونتنت', 'route' => 'contents.index', 'icon' => 'notebook-pen'],
+                ['label' => 'تاسكاتي', 'route' => 'tasks.index', 'icon' => 'list-ordered'],
             ],
             Role::Designer => [
                 ['label' => 'الديزاينات', 'route' => 'designs.index', 'icon' => 'images'],
+                ['label' => 'تاسكاتي', 'route' => 'tasks.index', 'icon' => 'list-ordered'],
             ],
             Role::Moderator => [
                 ['label' => 'المنشورات', 'route' => 'publishing.index', 'icon' => 'clipboard-list'],
                 ['label' => 'العملاء', 'route' => 'clients.index', 'icon' => 'users-round'],
+                ['label' => 'تاسكاتي', 'route' => 'tasks.index', 'icon' => 'list-ordered'],
             ],
         };
     }

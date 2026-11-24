@@ -28,6 +28,21 @@ class Index extends Component
     #[Url]
     public bool $archived = false;
 
+    /** A status tab leaves the archive (archived clients have no status). */
+    public function setStatus(string $status): void
+    {
+        $this->status = $status;
+        $this->archived = false;
+        unset($this->clients);
+    }
+
+    public function toggleArchived(): void
+    {
+        $this->archived = ! $this->archived;
+        $this->status = '';
+        unset($this->clients);
+    }
+
     #[On('client-saved')]
     public function refreshList(): void
     {

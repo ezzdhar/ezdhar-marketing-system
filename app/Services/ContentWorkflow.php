@@ -118,6 +118,7 @@ class ContentWorkflow
         return DB::transaction(function () use ($content, $by, $data) {
             $content = $this->fresh($content);
             $this->authorize($this->canEdit($by, $content));
+            app(TaskQueue::class)->assertNext($by, 'write:'.$content->id);
 
             $first = $content->status === S::Requested;
             $content->fill($this->only($data, required: $first));

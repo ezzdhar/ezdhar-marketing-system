@@ -164,6 +164,17 @@ class LeadDashboard
             ];
         }
 
+        // 1d. Standalone tasks delivered
+        $delivered = \App\Models\Task::where('status', \App\Models\Task::SUBMITTED)->count();
+        if ($delivered) {
+            $tasks[] = [
+                'tone' => 'warning', 'icon' => 'list-checks',
+                'title' => $delivered === 1 ? 'تاسك واحد اتسلّم ومستني مراجعتك' : "{$delivered} تاسكات اتسلّمت ومستنية مراجعتك",
+                'detail' => 'اقفلها أو رجّعها بسبب',
+                'url' => route('tasks.index'),
+            ];
+        }
+
         // 2. Late, then at risk — one task per client
         $grouped = collect($deadlines)->groupBy(fn ($d) => $d['state'].':'.$d['client']->id);
         foreach (['late', 'at_risk'] as $state) {

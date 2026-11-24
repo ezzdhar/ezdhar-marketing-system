@@ -48,6 +48,9 @@ Route::middleware(['auth', 'active', 'remind.lead'])->group(function () {
         Route::get('/designs', DesignsIndex::class)->middleware('role:lead,designer')->name('designs.index');
         Route::get('/approvals', ApprovalsIndex::class)->middleware('role:lead')->name('approvals.index');
 
+        Route::get('/tasks', \App\Livewire\Tasks\Index::class)->name('tasks.index');
+        Route::get('/users/{user}/tasks', \App\Livewire\Tasks\Employee::class)->middleware('role:lead')->name('users.tasks');
+
         Route::get('/publishing', PublishingIndex::class)->middleware('role:moderator')->name('publishing.index');
 
         // Lead

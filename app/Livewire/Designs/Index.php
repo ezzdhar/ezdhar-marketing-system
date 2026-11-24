@@ -284,7 +284,8 @@ class Index extends Component
             ->where(fn ($q) => $q->whereDoesntHave('design')->orWhereHas('design', fn ($d) => $d->where('status', S::NeedsEdits->value)))
             ->when($this->clientFilter !== '', fn ($q) => $q->where('client_id', (int) $this->clientFilter))
             ->with(['client:id,name', 'design:id,content_id,status,rejection_reason'])
-            ->orderBy('date')->orderBy('id')->limit(100)->get();
+            ->orderBy('date')->orderBy('id')->limit(100)->get()
+            ->sortBy(fn ($c) => $this->queueKeys()->search('design:'.$c->id) === false ? PHP_INT_MAX : $this->queueKeys()->search('design:'.$c->id))->values();
     }
 
     /** Their brands with the file links (brief, strategy, branding). */
@@ -328,9 +329,17 @@ class Index extends Component
             return false;
         }
 
-        return $content->design
+        $allowed = $content->design
             ? app(DesignWorkflow::class)->canEdit(auth()->user(), $content->design)
             : app(DesignWorkflow::class)->canDesign(auth()->user(), $content);
+
+        return $allowed && ! $this->locked();
+    }
+
+    /** In the Designer's queue but not first. */
+    public function locked(): bool
+    {
+        return $this->content !== null && ! app(\App\Services\TaskQueue::class)->isNext(auth()->user(), 'design:'.$this->content->id);
     }
 
     public function save(DesignWorkflow $workflow): void
@@ -365,6 +374,13 @@ class Index extends Component
         $this->showContent = false;
         unset($this->board, $this->todo, $this->content);
         $this->dispatch('toast', message: 'اتمسح الديزاين');
+    }
+
+    /** The user's queue order (keys), for numbering and locking the lists here. */
+    #[Computed]
+    public function queueKeys(): \Illuminate\Support\Collection
+    {
+        return app(\App\Services\TaskQueue::class)->items(auth()->user())->pluck('key');
     }
 
     public function render()

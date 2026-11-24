@@ -45,6 +45,15 @@ trait PublishesCreatives
         return $creative !== null && app(CreativeWorkflow::class)->canPublish(auth()->user(), $creative);
     }
 
+    /** It's in the Moderator's queue but not first: publish the one before it first. */
+    public function publishLocked(): bool
+    {
+        $creative = $this->publishTarget();
+
+        return $creative !== null && $this->canPublish()
+            && ! app(\App\Services\TaskQueue::class)->isNext(auth()->user(), 'publish:'.$creative->id);
+    }
+
     public function canUnpublish(): bool
     {
         $creative = $this->publishTarget();

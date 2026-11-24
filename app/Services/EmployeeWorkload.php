@@ -101,17 +101,25 @@ class EmployeeWorkload
             }
             $designs = $designs->concat($taken->filter(fn ($c) => ! $designs->contains('content_id', $c->id)));
 
-            if ($joined || $creatives->isNotEmpty() || $designs->isNotEmpty() || $contents->isNotEmpty()) {
+            // Standalone tasks follow the user's main role.
+            $tasks = $role === $from->roleList()[0] ? \App\Models\Task::where('user_id', $from->id)->where('status', '!=', \App\Models\Task::DONE)->get() : collect();
+            foreach ($tasks as $task) {
+                $task->update(['user_id' => $to->id]);
+                app(TaskWorkflow::class)->log($task, $by, 'reassigned', 'من '.$from->name.' إلى '.$to->name);
+            }
+
+            if ($joined || $creatives->isNotEmpty() || $designs->isNotEmpty() || $contents->isNotEmpty() || $tasks->isNotEmpty()) {
                 $parts = array_filter([
                     $joined ? 'اتضافلك '.$joined.' عميل كـ'.$role->arabicLabel() : null,
                     $creatives->isNotEmpty() ? 'اتنقلك '.$creatives->count().' كرييتف' : null,
                     $designs->isNotEmpty() ? 'اتنقلك '.$designs->count().' ديزاين' : null,
                     $contents->isNotEmpty() ? 'اتنقلك '.$contents->count().' كونتنت' : null,
+                    $tasks->isNotEmpty() ? 'اتنقلك '.$tasks->count().' تاسك' : null,
                 ]);
                 $this->notifier->send($to, 'work_reassigned', implode(' و', $parts).' كانوا مع '.$from->name, route(match ($role) { Role::Designer => 'designs.index', Role::ContentCreator => 'contents.index', default => 'clients.index' }));
             }
 
-            return ['clients' => $joined, 'creatives' => $creatives->count(), 'designs' => $designs->count(), 'contents' => $contents->count()];
+            return ['clients' => $joined, 'creatives' => $creatives->count(), 'designs' => $designs->count(), 'contents' => $contents->count(), 'tasks' => $tasks->count()];
         });
     }
 
@@ -143,6 +151,9 @@ class EmployeeWorkload
         }
         if ($role === Role::Designer && ($taken = $this->takenContents($user)->count())) {
             $lines[] = $taken === 1 ? 'كونتنت واحد عليه ولسه ما رفعش الديزاين' : $taken.' كونتنت عليه ولسه ما رفعش ديزاينهم';
+        }
+        if ($role === ($user->roleList()[0] ?? null) && ($open = \App\Models\Task::where('user_id', $user->id)->where('status', '!=', \App\Models\Task::DONE)->count())) {
+            $lines[] = $open === 1 ? 'تاسك منفصل واحد لسه ما خلصش' : $open.' تاسكات منفصلة لسه ما خلصتش';
         }
         if ($role === Role::ContentCreator && ($open = Content::where('writer_id', $user->id)->open()->count())) {
             $lines[] = $open === 1 ? 'كونتنت واحد لسه ما اتوافقش عليه (أو مطلوب يكتبه)' : $open.' كونتنت لسه ما اتوافقش عليهم (أو مطلوب يكتبهم)';

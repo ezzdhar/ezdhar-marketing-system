@@ -53,7 +53,9 @@ class DemoData extends Command
             $clients = Client::where('name', 'like', self::PREFIX.'%')->get();
             $clients->each->delete(); // slots, creatives, designs and their history cascade
             $users = User::where('email', 'like', '%'.self::DOMAIN)->get();
+            \App\Models\Task::whereIn('user_id', $users->pluck('id'))->delete();
             foreach ($users as $user) {
+                UserNotification::where('url', 'like', '%/users/'.$user->id.'/tasks%')->delete();
                 $user->appNotifications()->delete();
                 $user->clients()->detach();
                 $user->delete();
@@ -153,6 +155,7 @@ class DemoData extends Command
                     }
                     $creative = $creatives->approve($creative, $lead);
                     if ($daysAway < 0 && $k % 4 !== 1) {
+                        app(\App\Services\TaskQueue::class)->move($mod, 'publish:'.$creative->id, 'top', $lead);
                         $creatives->publish($creative, $mod, null, $client->platforms()->pluck('platforms.id')->mapWithKeys(fn ($id) => [$id => 'https://example.com/post/'.$creative->id.'-'.$id])->all()); // a few past ones stay approved → late
                     }
                 }
@@ -161,6 +164,14 @@ class DemoData extends Command
                 $contents->create($client, $writer, ['title' => 'بوست مناسبة — '.$name, 'body' => "كل سنة وانتم طيبين 🎉\nعروض خاصة من {$name}.", 'type' => 'graphic'], null, $today->addDays(3));
                 $contents->request($client, $lead, ['title' => 'إعلان عرض نهاية الشهر', 'brief' => 'إعلان قصير عن خصم 20% لآخر أسبوع في الشهر.', 'type' => 'video', 'writer_id' => $writer->id, 'designer_id' => $video->id], null, $today->addDays(5));
             }
+
+            // Standalone tasks: one waiting for the writer, one the Designer delivered.
+            $taskFlow = app(\App\Services\TaskWorkflow::class);
+            $first = Client::where('name', 'like', self::PREFIX.'%')->orderBy('id')->first();
+            $taskFlow->create($lead, ['user_id' => $writer->id, 'title' => 'خطة كونتنت رمضان', 'description' => "اكتب 10 أفكار بوستات لرمضان للبراندات اللي عليك.\nابعتهم في ملف واحد.", 'due_date' => $today->addDays(4)->toDateString()]);
+            $brand = $taskFlow->create($lead, ['user_id' => $graphic->id, 'client_id' => $first?->id, 'title' => 'تجديد هوية '.($first?->name ?? 'العميل'), 'description' => 'لوجو جديد + باليتة ألوان + خطوط. 3 اقتراحات.']);
+            app(\App\Services\TaskQueue::class)->move($graphic, 'task:'.$brand->id, 'top', $lead);
+            $taskFlow->submit($brand, $graphic, 'دي التلات اقتراحات.', 'https://drive.google.com/demo-branding');
         });
 
         $this->info('Demo data created. Employees (password '.self::PASSWORD.'):');

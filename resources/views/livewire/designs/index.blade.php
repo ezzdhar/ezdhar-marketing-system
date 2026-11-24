@@ -159,6 +159,7 @@
                 @else
                     <ul class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
                         @foreach ($this->todo as $t)
+                            @php($turn = $this->queueKeys->search('design:'.$t->id))
                             @php($back = $t->design?->status === S::NeedsEdits)
                             <li wire:key="todo-{{ $t->id }}">
                                 <button type="button" wire:click="openContent({{ $t->id }})" @class(['card flex w-full items-start gap-3 p-4 text-start transition hover:border-brand', 'border-danger/40' => $back])>
@@ -167,7 +168,7 @@
                                     </span>
                                     <span class="min-w-0 flex-1">
                                         <span class="block text-xs text-ink-soft">{{ $t->client->name }} · {{ $t->date->translatedFormat('l j F') }}</span>
-                                        <span class="block truncate text-sm font-semibold text-ink">{{ $t->title }}</span>
+                                        <span class="block truncate text-sm font-semibold text-ink">@if ($turn !== false)<span @class(['me-1 inline-grid size-5 place-items-center rounded-full text-[11px] font-bold', 'bg-brand text-white' => $turn === 0, 'bg-ink-light text-ink-dark-active' => $turn > 0])>{{ $turn + 1 }}</span>@endif{{ $t->title }}@if ($turn > 0) <x-lucide-lock class="inline size-3.5 text-ink-soft" />@endif</span>
                                         <span @class(['mt-0.5 block line-clamp-1 text-xs', 'text-danger-dark' => $back, 'text-ink-dark' => ! $back])>{{ $back ? $t->design->rejection_reason : 'محتاج '.$t->type->label() }}</span>
                                     </span>
                                 </button>
@@ -246,6 +247,10 @@
                             <p class="mb-4 rounded-xl bg-brand-light p-3 text-sm text-brand-darker">اتوافق عليه ✓</p>
                         @endif
 
+                        @if ($this->locked())
+                            <p class="mb-4 flex items-start gap-2 rounded-xl bg-ink-light p-4 text-sm text-ink-dark"><x-lucide-lock class="mt-0.5 size-4 shrink-0" /> الكونتنت ده لسه مش عليه الدور. خلّص اللي قبله الأول حسب الترتيب في "تاسكاتي".</p>
+                        @endif
+                        @error('queue')<p class="mb-4 rounded-lg bg-danger-light p-3 text-sm text-danger-darker" role="alert">{{ $message }}</p>@enderror
                         @if ($this->canSave())
                             <form wire:submit="save" class="space-y-5" novalidate>
                                 <x-input label="العنوان" wire:model="title" maxlength="150" />
