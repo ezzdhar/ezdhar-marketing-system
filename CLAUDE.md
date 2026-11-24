@@ -2,6 +2,13 @@
 
 Internal tool for one agency. Replaces a Google Sheet. Arabic, RTL, Cairo font, light mode only in v1.
 
+## Working with the product owner
+- Talk in Egyptian Arabic. The product owner (Yousef, also the Developer account `joo@ezdhar.com`) decides business rules; Kholoud is the Team Leader / account owner.
+- **No screenshots unless he asks for them.** Describe UI changes in words.
+- **Don't deploy small changes.** Keep committing on a working branch and pushing it to GitHub; deploy only when he asks for a big change, all at once.
+- Flow: branch → build (`npm run build`) → `php artisan test` → push → open the PR with `gh api repos/ezzdhar/ezdhar-marketing-system/pulls` (GraphQL is blocked) → he merges → when he says "ارفع", deploy (see Deploy) and verify lightly (one file check + the site opens). Don't dump big outputs (whole file lists, logs) into the conversation.
+- Pending work not deployed yet lives on branch `batch-next` (PR open on GitHub).
+
 ## Stack and hosting
 - Laravel 12 + Livewire 3 + Tailwind 4 (Vite), MySQL in production, SQLite locally/tests.
 - Hosted on **Hostinger Premium** shared hosting (PHP 8.3, SSH available, **no Node.js**) at `ezdhar.upgradecp.com` (subdomain of the company's `upgradecp.com`).
@@ -61,16 +68,18 @@ Figma tokens live in `resources/css/app.css` (`brand-*` green, `danger-*` red, `
 4. ✅ Approvals (Lead): approvals inbox, dashboard + tasks, notifications page, activity log.
 5. ✅ Publishing (Moderator): today/late/published, copy caption, confirm publish, Lead undo.
 5b. ✅ Designers: Designer role + specialty, Lead review.
+6. ✅ Launch: deployed 2026-11-19; demo accounts button on the employees page for team trials.
 7. ✅ Contents decide the days (no Admin): calendars for writer/Designer, final look, swaps, requests, references + TOV per content.
 8. ✅ Task queues: each employee's queue in the Lead's order, locked to the first; standalone tasks. (How tasks look for employees is still to be decided by the product owner.)
-6. Polish & launch: mobile pass, empty/error states, demo data, deploy, team trial.
+9. ✅ Developer role + suggestions (deployed 2026-11-24).
+10. In progress on `batch-next`: Developer badge shown in violet with a code icon on the employees page.
 
 ## Implementation notes
 - Plans: `App\Services\PlanScheduler` (distribute, ensureMonth, changePlan). `client_plans` is versioned by `effective_month`; `start_day` only applies to the client's first month.
 - Slots are generated lazily by `ensureMonth()` (idempotent, unique `client_id+date`). After a plan change, future-month slots without content/creative (`Slot::unused()`) are deleted and regenerated on next view.
 - Calendars: `App\Services\MonthBoard` (forClient / forDesigner) + partials `livewire/partials/month-board*.blade.php` (components implement `openContent`, `emptySlot`, `addOnDay`) and `month-nav`.
 - Date-only columns use the `App\Casts\PlainDate` cast (stores `Y-m-d`) and queries compare with `->toDateString()`; Laravel's `date` cast stores a time part and breaks SQLite equality.
-- `App\Services\ClientProgress` returns zero creative counts until phase 3 wires creatives in.
+- `App\Services\ClientProgress`: per-client month progress (`forClients` batches the queries).
 - `App\Services\EmployeeWorkload` blocks deactivating the only Moderator of an active client, and hands over open contents (writer) and open designs + their contents (Designer).
 - Notifications: `user_notifications` + `App\Services\Notifier` (dedupe key for one-off notices); header bell `Livewire\Layout\NotificationsBell` polls every 60s.
 - Creatives (`/approvals`, Lead only, nav "الكرييتفز"): `Livewire\Approvals\Index` = the final look inbox (opens the next one after a decision). Approve / send back (to writer or Designer) lives in the `Livewire\Concerns\ReviewsCreatives` trait, also used by `CreativeForm`. Decisions pass `CreativeWorkflow::version()` and are refused if the creative changed meanwhile.
@@ -86,7 +95,7 @@ Figma tokens live in `resources/css/app.css` (`brand-*` green, `danger-*` red, `
 - The repo is cloned straight into `public_html` (Hostinger Git, SSH deploy key on the repo, branch `main`). The root `.htaccess` sends every request into `public/`, so `.env`, `vendor`, `storage` are never served.
 - `.env` lives only on the server (`public_html/.env`, template `.env.production.example`).
 - Deploy = Hostinger "Deploy website Git repository" (pull + `composer install`). `post-install-cmd` runs `app:post-deploy`: config:clear → migrate → seed → cache/view clear → config + route cache. No shell access from Claude; the Hostinger API call often answers 500 while the deploy still finishes: check `bootstrap/cache/config.php` / `storage/logs`.
-- `app:demo` needs a shell (`--force` on production); `app:demo --remove` deletes it.
+- Demo data: the Lead's "حسابات تجريبية" button on `/users` runs `app:demo` (one account per role, password `demo1234`, brands named "تجريبي — …", 2 standalone tasks) and removes it all in one click. Remove it after a trial.
 
 ## Commands
 - `php artisan test` — feature tests (SQLite in-memory).
