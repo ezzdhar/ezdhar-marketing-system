@@ -11,7 +11,7 @@ Internal tool for one agency. Replaces a Google Sheet. Arabic, RTL, Cairo font, 
 
 ## Stack and hosting
 - Laravel 12 + Livewire 3 + Tailwind 4 (Vite), MySQL in production, SQLite locally/tests.
-- Hosted on **Hostinger Premium** shared hosting (PHP 8.3, SSH available, **no Node.js**) at `ezdhar.upgradecp.com` (subdomain of the company's `upgradecp.com`).
+- Hosted on **Hostinger Unlimited Web Hosting** (shared PHP 8.3, **no Node.js**) at `ezdhar.upgradecp.com` (subdomain of the company's `upgradecp.com`).
 - Because the server has no Node, **`public/build` is committed**. Run `npm run build` before every commit that touches CSS/Blade classes.
 - No queues/cron workers assumed. Anything "scheduled" (next month's slots, end-of-month warning) is computed lazily when someone opens the relevant page.
 - `composer.json` pins `config.platform.php` to 8.3.0 to match the server.
@@ -90,8 +90,11 @@ Figma tokens live in `resources/css/app.css` (`brand-*` green, `danger-*` red, `
 - Contents: `App\Services\ContentWorkflow` (create on a slot/extra day, update, delete, request, approve with Designer, reject, sendBack, assignDesigner, move) and `Livewire\Contents\Index` (`/contents`: Lead review lists; writer calendar + "مطلوب منك"). Client page (`Clients\Show`): Lead opens a day's content (item modal: move/swap, Designer, request cancel, open creative) and requests contents.
 - Month-end reminder is raised lazily by the `remind.lead` middleware when the Lead opens a page; the clients list also shows a banner.
 
-## Deploy (live since 2026-11-19)
-- Separate Hostinger website `ezdhar.upgradecp.com` (account `u223598824`, shared with other client sites: touch nothing outside it). MySQL `u223598824_ezdhar` on `127.0.0.1`.
+## Deploy (live since 2026-11-19; moved to a new plan 2026-12-02 with a fresh database)
+- Hostinger plan **Unlimited Web Hosting** (order `1010478810`), its own account `u895006931`, datacenter Frankfurt (server `srv2147`). Website `ezdhar.upgradecp.com`. MySQL `u895006931_ezdhar` (user of the same name) on `127.0.0.1`.
+- The old Premium plan (account `u223598824`) still hosts other client sites: touch nothing there.
+- PHP 8.3, with `proc_open` removed from `disable_functions` (Composer needs it during deploy; the plan disables it by default). Keep that if PHP settings are ever reset.
+- Claude can't upload files to this server (`srv2147-files.hstgr.io` is not on the allowed network list), so changes to `.env` are uploaded by the product owner through hPanel File Manager.
 - The repo is cloned straight into `public_html` (Hostinger Git, SSH deploy key on the repo, branch `main`). The root `.htaccess` sends every request into `public/`, so `.env`, `vendor`, `storage` are never served.
 - `.env` lives only on the server (`public_html/.env`, template `.env.production.example`).
 - Deploy = Hostinger "Deploy website Git repository" (pull + `composer install`). `post-install-cmd` runs `app:post-deploy`: config:clear → migrate → seed → cache/view clear → config + route cache. No shell access from Claude; the Hostinger API call often answers 500 while the deploy still finishes: check `bootstrap/cache/config.php` / `storage/logs`.
