@@ -94,7 +94,7 @@ Figma tokens live in `resources/css/app.css` (`brand-*` green, `danger-*` red, `
 - Hostinger plan **Unlimited Web Hosting** (order `1010478810`), its own account `u895006931`, datacenter Frankfurt (server `srv2147`). Website `ezdhar.upgradecp.com`. MySQL `u895006931_ezdhar` (user of the same name) on `127.0.0.1`.
 - The old Premium plan (account `u223598824`) still hosts other client sites: touch nothing there.
 - PHP 8.3, with `proc_open` removed from `disable_functions` (Composer needs it during deploy; the plan disables it by default). Keep that if PHP settings are ever reset.
-- Claude can't upload files to this server (`srv2147-files.hstgr.io` is not on the allowed network list), so changes to `.env` are uploaded by the product owner through hPanel File Manager.
+- Files that aren't in the repo (`.env`) are uploaded with `hosting_files_generate-upload-url` + TUS via curl to `srv2147-files.hstgr.io` (`*.hstgr.io` is on the allowed network list since 2026-12-02).
 - The repo is cloned straight into `public_html` (Hostinger Git, SSH deploy key on the repo, branch `main`). The root `.htaccess` sends every request into `public/`, so `.env`, `vendor`, `storage` are never served.
 - `.env` lives only on the server (`public_html/.env`, template `.env.production.example`).
 - Deploy = Hostinger "Deploy website Git repository" (pull + `composer install`). `post-install-cmd` runs `app:post-deploy`: config:clear → migrate → seed → cache/view clear → config + route cache. No shell access from Claude; the Hostinger API call often answers 500 while the deploy still finishes: check `bootstrap/cache/config.php` / `storage/logs`.
